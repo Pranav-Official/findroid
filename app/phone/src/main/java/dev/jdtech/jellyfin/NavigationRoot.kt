@@ -64,6 +64,7 @@ import dev.jdtech.jellyfin.presentation.film.ShowScreen
 import dev.jdtech.jellyfin.presentation.settings.AboutScreen
 import dev.jdtech.jellyfin.presentation.settings.SettingsFileEditScreen
 import dev.jdtech.jellyfin.presentation.settings.SettingsScreen
+import dev.jdtech.jellyfin.presentation.settings.SubtitleStyleScreen
 import dev.jdtech.jellyfin.presentation.setup.addresses.ServerAddressesScreen
 import dev.jdtech.jellyfin.presentation.setup.addserver.AddServerScreen
 import dev.jdtech.jellyfin.presentation.setup.login.LoginScreen
@@ -572,8 +573,12 @@ private fun EntryProviderScope<NavKey>.mainEntries(
             navigateToServers = dropUnlessResumed { navigator.navigate(ServersRoute) },
             navigateToUsers = dropUnlessResumed { navigator.navigate(UsersRoute) },
             navigateToAbout = dropUnlessResumed { navigator.navigate(AboutRoute) },
+            navigateToSubtitleStyle = dropUnlessResumed { navigator.navigate(SubtitleStyleRoute) },
             navigateBack = dropUnlessResumed { navigator.goBack() },
         )
+    }
+    entry<SubtitleStyleRoute> {
+        SubtitleStyleScreen(navigateBack = dropUnlessResumed { navigator.goBack() })
     }
     entry<SettingsFileEditRoute> { key ->
         SettingsFileEditScreen(

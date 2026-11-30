@@ -1,6 +1,8 @@
 package dev.jdtech.jellyfin.presentation.settings
 
 import android.app.Activity
+import android.content.Intent
+import android.provider.Settings
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -68,9 +70,9 @@ fun SettingsSubScreen(
             is SettingsEvent.NavigateToServers -> navigateToServers()
             is SettingsEvent.NavigateToAbout -> Unit
             is SettingsEvent.UpdateTheme -> Unit
-            is SettingsEvent.LaunchIntent -> {
+            is SettingsEvent.NavigateToSubtitles -> {
                 try {
-                    context.startActivity(event.intent)
+                    context.startActivity(Intent(Settings.ACTION_CAPTIONING_SETTINGS))
                 } catch (e: Exception) {
                     Timber.e(e)
                 }

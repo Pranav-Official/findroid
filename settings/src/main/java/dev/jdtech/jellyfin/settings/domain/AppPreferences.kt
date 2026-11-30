@@ -2,6 +2,7 @@ package dev.jdtech.jellyfin.settings.domain
 
 import android.content.SharedPreferences
 import dev.jdtech.jellyfin.settings.domain.models.Preference
+import dev.jdtech.jellyfin.settings.domain.models.SubtitleStyle
 import javax.inject.Inject
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -29,6 +30,14 @@ class AppPreferences @Inject constructor(val sharedPreferences: SharedPreference
 
     val playerBackend = Preference("pref_player_backend", "exoplayer")
     val playerBrightness = Preference("pref_player_brightness", -1.0f)
+
+    private val subtitleStylePreference = Preference("pref_player_subtitle_style", "")
+
+    fun getSubtitleStyle(): SubtitleStyle? = SubtitleStyle.decode(getValue(subtitleStylePreference))
+
+    fun setSubtitleStyle(style: SubtitleStyle?) {
+        setValue(subtitleStylePreference, style?.encode().orEmpty())
+    }
 
     // Player - mpv
     val playerMpv = Preference("pref_player_mpv", false)

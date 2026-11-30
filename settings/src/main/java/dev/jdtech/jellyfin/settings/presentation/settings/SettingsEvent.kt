@@ -1,7 +1,5 @@
 package dev.jdtech.jellyfin.settings.presentation.settings
 
-import android.content.Intent
-
 sealed interface SettingsEvent {
     data object NavigateToUsers : SettingsEvent
 
@@ -15,7 +13,7 @@ sealed interface SettingsEvent {
 
     data class UpdateTheme(val theme: String) : SettingsEvent
 
-    data class LaunchIntent(val intent: Intent) : SettingsEvent
+    data object NavigateToSubtitles : SettingsEvent
 
     data object RestartActivity : SettingsEvent
 }

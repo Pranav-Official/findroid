@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="subtitle_style_title">Subtitle appearance</string>
+    <string name="subtitle_style_preview">Live preview</string>
+    <string name="subtitle_style_sample">We’re just getting started.</string>
+    <string name="subtitle_style_presets">Presets</string>
+    <string name="subtitle_style_default">Default</string>
+    <string name="subtitle_style_cinema">Cinema</string>
+    <string name="subtitle_style_high_contrast">Contrast</string>
+    <string name="subtitle_style_amber">Amber</string>
+    <string name="subtitle_style_text">Text</string>
+    <string name="subtitle_style_size">Font size</string>
+    <string name="subtitle_style_font">Font</string>
+    <string name="subtitle_style_sans">Sans serif</string>
+    <string name="subtitle_style_serif">Serif</string>
+    <string name="subtitle_style_monospace">Monospace</string>
+    <string name="subtitle_style_text_color">Text color</string>
+    <string name="subtitle_style_text_opacity">Text opacity</string>
+    <string name="subtitle_style_background">Background</string>
+    <string name="subtitle_style_background_color">Background color</string>
+    <string name="subtitle_style_background_opacity">Background opacity</string>
+    <string name="subtitle_style_outline">Stroke</string>
+    <string name="subtitle_style_outline_enabled">Show stroke</string>
+    <string name="subtitle_style_outline_width">Stroke width</string>
+    <string name="subtitle_style_outline_color">Stroke color</string>
+    <string name="subtitle_style_percent">%1$d%%</string>
+    <string name="subtitle_style_hex">Hex color</string>
+    <string name="subtitle_style_hex_error">Enter 6 hex digits, for example #FFFFFF.</string>
+    <string name="subtitle_style_apply">Apply color</string>
+    <string name="subtitle_style_cancel">Cancel</string>
+    <string name="subtitle_style_back">Back</string>
+</resources>

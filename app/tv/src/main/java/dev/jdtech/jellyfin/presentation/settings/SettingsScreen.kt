@@ -1,6 +1,8 @@
 package dev.jdtech.jellyfin.presentation.settings
 
 import android.app.Activity
+import android.content.Intent
+import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -58,9 +60,9 @@ fun SettingsScreen(
             is SettingsEvent.NavigateToServers -> navigateToServers()
             is SettingsEvent.NavigateToAbout -> Unit
             is SettingsEvent.UpdateTheme -> Unit
-            is SettingsEvent.LaunchIntent -> {
+            is SettingsEvent.NavigateToSubtitles -> {
                 try {
-                    context.startActivity(event.intent)
+                    context.startActivity(Intent(Settings.ACTION_CAPTIONING_SETTINGS))
                 } catch (e: Exception) {
                     Timber.e(e)
                 }

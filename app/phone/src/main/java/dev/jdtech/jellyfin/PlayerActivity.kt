@@ -30,6 +30,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.media3.common.C
+import androidx.media3.common.Player
+import androidx.media3.common.text.CueGroup
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.DefaultTimeBar
 import androidx.media3.ui.PlayerControlView
 import androidx.media3.ui.PlayerView
@@ -39,6 +42,7 @@ import dev.jdtech.jellyfin.player.local.presentation.PlayerEvents
 import dev.jdtech.jellyfin.player.local.presentation.PlayerViewModel
 import dev.jdtech.jellyfin.presentation.player.QualitySelectionDialogFragment
 import dev.jdtech.jellyfin.presentation.player.SpeedSelectionDialogFragment
+import dev.jdtech.jellyfin.presentation.player.StyledSubtitleView
 import dev.jdtech.jellyfin.presentation.player.TrackSelectionDialogFragment
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.utils.PlayerGestureHelper
@@ -57,6 +61,7 @@ class PlayerActivity : BasePlayerActivity() {
     @Inject lateinit var appPreferences: AppPreferences
 
     lateinit var binding: ActivityPlayerBinding
+    private var subtitleStyleListener: Player.Listener? = null
     private var playerGestureHelper: PlayerGestureHelper? = null
     override val viewModel: PlayerViewModel by viewModels()
     private var previewScrubListener: PreviewScrubListener? = null
@@ -88,6 +93,34 @@ class PlayerActivity : BasePlayerActivity() {
         }
     }
 
+    private fun configureSubtitleStyle() {
+        val player = viewModel.player as? ExoPlayer ?: return
+        val style = appPreferences.getSubtitleStyle() ?: return
+        val nativeView = binding.playerView.subtitleView ?: return
+        val styledView = binding.playerView.findViewById<StyledSubtitleView>(R.id.styled_subtitles)
+        StyledSubtitleView.applyFallbackStyle(nativeView, style)
+        val listener =
+            object : Player.Listener {
+                override fun onCues(cueGroup: CueGroup) {
+                    val useStyledView = cueGroup.cues.all(StyledSubtitleView::canStyle)
+                    styledView.isVisible = useStyledView
+                    nativeView.isVisible = !useStyledView
+                    styledView.setSubtitles(
+                        style,
+                        if (useStyledView) cueGroup.cues else emptyList(),
+                    )
+                }
+            }
+        subtitleStyleListener = listener
+        player.addListener(listener)
+        listener.onCues(player.currentCues)
+    }
+
+    override fun onDestroy() {
+        subtitleStyleListener?.let(viewModel.player::removeListener)
+        super.onDestroy()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -100,6 +133,7 @@ class PlayerActivity : BasePlayerActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         binding.playerView.player = viewModel.player
+        configureSubtitleStyle()
         binding.playerView.setControllerVisibilityListener(
             PlayerView.ControllerVisibilityListener { visibility ->
                 if (visibility == View.GONE) {

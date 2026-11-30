@@ -49,7 +49,6 @@ import dev.jdtech.jellyfin.settings.presentation.settings.SettingsState
 import dev.jdtech.jellyfin.settings.presentation.settings.SettingsViewModel
 import dev.jdtech.jellyfin.utils.ObserveAsEvents
 import dev.jdtech.jellyfin.utils.restart
-import timber.log.Timber
 
 @Composable
 fun SettingsScreen(
@@ -59,6 +58,7 @@ fun SettingsScreen(
     navigateToServers: () -> Unit,
     navigateToUsers: () -> Unit,
     navigateToAbout: () -> Unit,
+    navigateToSubtitleStyle: () -> Unit,
     navigateBack: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
@@ -104,13 +104,7 @@ fun SettingsScreen(
                     AppCompatDelegate.setDefaultNightMode(nightMode)
                 }
             }
-            is SettingsEvent.LaunchIntent -> {
-                try {
-                    context.startActivity(event.intent)
-                } catch (e: Exception) {
-                    Timber.e(e)
-                }
-            }
+            is SettingsEvent.NavigateToSubtitles -> navigateToSubtitleStyle()
             is SettingsEvent.RestartActivity -> {
                 try {
                     (context as Activity).restart()

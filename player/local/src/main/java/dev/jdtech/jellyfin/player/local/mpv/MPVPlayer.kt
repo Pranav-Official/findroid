@@ -35,6 +35,7 @@ import androidx.media3.common.util.ListenerSet
 import androidx.media3.common.util.Size
 import androidx.media3.common.util.Util
 import dev.jdtech.jellyfin.player.local.BuildConfig
+import dev.jdtech.jellyfin.settings.domain.models.SubtitleStyle
 import dev.jdtech.mpv.MPVLib
 import dev.jdtech.mpv.MPVLib.MpvEvent
 import dev.jdtech.mpv.MPVLib.MpvFormat
@@ -58,6 +59,7 @@ private constructor(
     videoOutput: String,
     audioOutput: String,
     hwDec: String,
+    subtitleStyle: SubtitleStyle?,
 ) : BasePlayer(), MPVLib.EventObserver, AudioManager.OnAudioFocusChangeListener {
     private val mpvLib: MPVLib
 
@@ -125,6 +127,7 @@ private constructor(
         videoOutput = builder.videoOutput,
         audioOutput = builder.audioOutput,
         hwDec = builder.hwDec,
+        subtitleStyle = builder.subtitleStyle,
     )
 
     class Builder(val context: Context) {
@@ -153,6 +156,9 @@ private constructor(
             private set
 
         var hwDec: String = "mediacodec"
+            private set
+
+        var subtitleStyle: SubtitleStyle? = null
             private set
 
         /**
@@ -189,6 +195,8 @@ private constructor(
         fun setAudioOutput(audioOutput: String) = apply { this.audioOutput = audioOutput }
 
         fun setHwDec(hwDec: String) = apply { this.hwDec = hwDec }
+
+        fun setSubtitleStyle(style: SubtitleStyle?) = apply { subtitleStyle = style }
 
         fun setApplyDeviceWorkarounds(applyDeviceWorkarounds: Boolean) = apply {
             this.applyDeviceWorkarounds = applyDeviceWorkarounds
@@ -250,6 +258,20 @@ private constructor(
         // Subs
         mpvLib.setOptionString("sub-scale-with-window", "yes")
         mpvLib.setOptionString("sub-use-margins", "no")
+        if (subtitleStyle != null) {
+            mpvLib.setOptionString("sub-ass-override", "force")
+            mpvLib.setOptionString("sub-font", subtitleStyle.font.family)
+            mpvLib.setOptionString("sub-font-size", (38f * subtitleStyle.size / 100).toString())
+            mpvLib.setOptionString("sub-color", subtitleStyle.textArgb.toMpvColor())
+            mpvLib.setOptionString("sub-back-color", subtitleStyle.backgroundArgb.toMpvColor())
+            mpvLib.setOptionString("sub-border-style", "background-box")
+            mpvLib.setOptionString("sub-shadow-offset", "3")
+            mpvLib.setOptionString("sub-outline-color", subtitleStyle.outlineColor.toMpvColor())
+            mpvLib.setOptionString(
+                "sub-outline-size",
+                if (subtitleStyle.outline) subtitleStyle.outlineWidth.toString() else "0",
+            )
+        }
 
         // Language
         // Split on "-" and use last part because media3 does some weird mapping
@@ -1747,3 +1769,5 @@ private constructor(
         }
     }
 }
+
+private fun Int.toMpvColor(): String = "#" + toUInt().toString(16).padStart(8, '0')

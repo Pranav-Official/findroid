@@ -189,6 +189,7 @@ constructor(
                         .setVideoOutput(appPreferences.getValue(appPreferences.playerMpvVo))
                         .setAudioOutput(appPreferences.getValue(appPreferences.playerMpvAo))
                         .setHwDec(appPreferences.getValue(appPreferences.playerMpvHwdec))
+                        .setSubtitleStyle(appPreferences.getSubtitleStyle())
                         .build()
                 }
 
