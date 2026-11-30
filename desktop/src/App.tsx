@@ -1,0 +1,861 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { getCurrentWindow } from '@tauri-apps/api/window';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Bookmark,
+  Check,
+  Clock3,
+  Download,
+  Heart,
+  Keyboard as KeyboardIcon,
+  Play,
+  Search,
+  Settings as SettingsIcon,
+  Trash2,
+} from 'lucide-react';
+import { focusTarget, isBackKey, useRemote } from './focus';
+import {
+  Brand,
+  Hero,
+  Keyboard,
+  Listing,
+  Login,
+  PlayButton,
+  Shelf,
+  StateMessage,
+  ChoiceList,
+} from './Theater';
+import { Settings } from './Settings';
+import { Player, type Playing } from './Player';
+import {
+  call,
+  isVideo,
+  message,
+  resumeAt,
+  type Details,
+  type Downloads,
+  type Home,
+  type Item,
+  type Page,
+  type Preferences,
+  type Session,
+} from './model';
+
+type Route =
+  | { view: 'home' | 'library' | 'search' | 'saved' | 'downloads' | 'settings' | 'login' }
+  | { view: 'details'; item: Item };
+const initialRoute: Route = { view: 'home' };
+const emptyHome: Home = { libraries: [], resume: [], next: [], latest: [], later: [], suggestions: [] };
+const functionBar = [
+  { view: 'home', label: 'Home' },
+  { view: 'library', label: 'Library' },
+  { view: 'saved', label: 'My list' },
+  { view: 'downloads', label: 'Downloads' },
+] as const;
+
+export function App() {
+  useRemote();
+  const [session, setSession] = useState<Session>();
+  const [route, setRoute] = useState<Route>(initialRoute);
+  const [home, setHome] = useState(emptyHome);
+  const [refresh, setRefresh] = useState(0);
+  const [homeStatus, setHomeStatus] = useState({ busy: true, error: '' });
+  const [playing, setPlaying] = useState<Playing>();
+  const [toast, setToast] = useState('');
+  const [launchError, setLaunchError] = useState('');
+  const history = useRef<{ route: Route; focus?: string; scroll: number }[]>([]);
+  const content = useRef<HTMLElement>(null);
+  const finishFocus = useRef<string>(undefined);
+  const activeFocus = () => (document.activeElement as HTMLElement | null)?.dataset.focusId;
+  const toastTimer = useRef<number>(0);
+  const returnScroll = useRef(0);
+  const pendingFocus = useRef<{ id?: string; remaining: number }>(undefined);
+  const profile = session?.profiles.find((p) => p.id === session.active);
+  const preferences = session?.preferences;
+
+  const notify = useCallback((text: string) => {
+    clearTimeout(toastTimer.current);
+    setToast(text);
+    toastTimer.current = window.setTimeout(() => setToast(''), 4200);
+  }, []);
+  const reload = () => setRefresh((r) => r + 1);
+  function requestFocus(id?: string, scroll = 0) {
+    pendingFocus.current = { id, remaining: 35 };
+    returnScroll.current = scroll;
+  }
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (playing) return;
+      const next = pendingFocus.current;
+      if (!next) return;
+      if (returnScroll.current && content.current && content.current.scrollHeight > returnScroll.current) {
+        content.current.scrollTop = returnScroll.current;
+        returnScroll.current = 0;
+      }
+      const found = focusTarget(next.id, !next.id || next.remaining <= 8);
+      if (found || next.remaining-- <= 0) pendingFocus.current = undefined;
+    }, 55);
+    return () => clearInterval(timer);
+  }, [playing]);
+
+  function go(next: Route, top = false) {
+    if (next.view === route.view && next.view !== 'details') return;
+    if (top) history.current = [];
+    else history.current.push({ route, focus: activeFocus(), scroll: content.current?.scrollTop ?? 0 });
+    setRoute(next);
+    content.current?.scrollTo(0, 0);
+    requestFocus();
+  }
+  function back() {
+    const old = history.current.pop();
+    if (old) {
+      setRoute(old.route);
+      requestFocus(old.focus, old.scroll);
+    } else if (route.view !== 'home') go(initialRoute, true);
+  }
+  function updateSession(s: Session) {
+    const sameProfile = session?.active === s.active;
+    setSession(s);
+    reload();
+    if (!sameProfile || route.view === 'login') {
+      setHome(emptyHome);
+      setHomeStatus({ busy: true, error: '' });
+      history.current = [];
+      setRoute(initialRoute);
+      requestFocus(s.active ? undefined : 'server-address');
+    }
+  }
+  useEffect(() => {
+    void call<Session>('session')
+      .then((s) => {
+        setSession(s);
+        requestFocus(s.active ? undefined : 'server-address');
+      })
+      .catch((e) => setLaunchError(message(e)));
+    return () => clearTimeout(toastTimer.current);
+  }, []);
+  useEffect(() => {
+    if (!session?.active) return;
+    let current = true;
+    void call<Home>('home')
+      .then((value) => {
+        if (current) {
+          setHome(value);
+          setHomeStatus({ busy: false, error: '' });
+        }
+      })
+      .catch((e) => {
+        if (current) setHomeStatus({ busy: false, error: message(e) });
+      });
+    return () => {
+      current = false;
+    };
+  }, [session?.active, refresh]);
+
+  async function fullscreen() {
+    try {
+      const window = getCurrentWindow();
+      await window.setFullscreen(!(await window.isFullscreen()));
+    } catch (e) {
+      notify(message(e));
+    }
+  }
+  useEffect(() => {
+    function key(e: KeyboardEvent) {
+      if (e.defaultPrevented) return;
+      if (e.key === 'F11') {
+        e.preventDefault();
+        void fullscreen();
+      } else if (
+        !playing &&
+        (isBackKey(e.key) || (e.key === 'Backspace' && !(e.target instanceof HTMLInputElement)))
+      ) {
+        e.preventDefault();
+        back();
+      }
+    }
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  });
+
+  const open = (item: Item) => go({ view: 'details', item });
+  function play(item: Item, options: Omit<Playing, 'item'> = {}) {
+    if (!isVideo(item)) {
+      open(item);
+      return;
+    }
+    if (!playing) finishFocus.current = activeFocus();
+    setPlaying({ item, ...options });
+    if (!options.offline && !options.next && item.Type === 'Episode' && item.SeriesId) {
+      void call<Item | null>('next_episode', { id: item.Id, series: item.SeriesId })
+        .then((next) => {
+          if (next) setPlaying((old) => (old?.item.Id === item.Id ? { ...old, next } : old));
+        })
+        .catch(() => {});
+    }
+  }
+  function closePlayer() {
+    setPlaying(undefined);
+    requestFocus(finishFocus.current);
+    reload();
+  }
+  async function savePreferences(p: Preferences) {
+    setSession((s) => (s ? { ...s, preferences: p } : s));
+    try {
+      await call('save_preferences', { preferences: p });
+    } catch (e) {
+      notify(message(e));
+    }
+  }
+  async function changeItem(item: Item, action: string, enabled: boolean) {
+    await call('item_action', { item, action, enabled });
+    reload();
+  }
+  const fetchDownload = (item: Item) => {
+    notify('Download started.');
+    void call('download', { item }).catch((e) => notify(message(e)));
+  };
+  if (launchError) return <StateMessage title="Findroid couldn’t start" body={launchError} />;
+  if (!session) return <StateMessage title="Opening Findroid…" />;
+  if (!profile || !preferences || route.view === 'login') {
+    return <Login onDone={updateSession} onBack={profile ? back : undefined} />;
+  }
+  const featured = home.resume[0] ?? home.suggestions[0] ?? home.latest[0] ?? home.next[0];
+  const shelves = [
+    { name: 'Continue Watching', items: home.resume, frame: true },
+    { name: 'Next Up', items: home.next, frame: true },
+    { name: 'Watch Later', items: home.later, frame: false },
+    { name: 'Latest', items: home.latest, frame: false },
+  ];
+  const backgroundView = route.view === 'details' ? history.current[0]?.route.view : route.view;
+  const homeRows = preferences.rows
+    .filter((row) => !preferences.hidden_rows.includes(row))
+    .flatMap((name) => shelves.find((s) => s.name === name) ?? []);
+  return (
+    <>
+      <div className="shell" inert={!!playing}>
+        <header className="navigation" data-focus-row>
+          <button
+            className="brand-button"
+            aria-label="Findroid Home"
+            onClick={() => go(initialRoute, true)}
+          >
+            <Brand />
+          </button>
+          <nav aria-label="Main navigation">
+            {functionBar.map(({ view, label }) => (
+              <button
+                key={view}
+                className="nav-button"
+                data-focus-id={'nav-' + view}
+                aria-current={route.view === view ? 'page' : undefined}
+                onClick={() => go({ view }, true)}
+              >
+                {label}
+              </button>
+            ))}
+          </nav>
+          <div className="nav-utils">
+            <button
+              className="icon-button"
+              aria-label="Search"
+              data-focus-id="nav-search"
+              aria-current={route.view === 'search' ? 'page' : undefined}
+              onClick={() => go({ view: 'search' }, true)}
+            >
+              <Search />
+            </button>
+            <button
+              className="profile-button"
+              data-focus-id="nav-settings"
+              aria-label={`Settings for ${profile.user}`}
+              aria-current={route.view === 'settings' ? 'page' : undefined}
+              onClick={() => go({ view: 'settings' }, true)}
+            >
+              <span className="avatar">{profile.user.charAt(0).toUpperCase() || 'F'}</span>
+              <SettingsIcon />
+            </button>
+          </div>
+        </header>
+        <main className="content" ref={content}>
+          <div hidden={route.view === 'details'}>
+            {backgroundView === 'home' && (
+              <>
+                {featured ? (
+                  <Hero item={featured}>
+                    <PlayButton item={featured} initial onClick={() => play(featured)} />
+                    <button
+                      className="pill secondary"
+                      data-focus-id="feature-details"
+                      onClick={() => open(featured)}
+                    >
+                      Details
+                      <ArrowRight />
+                    </button>
+                  </Hero>
+                ) : (
+                  <div className="page">
+                    <h1>Home</h1>
+                    <StateMessage
+                      title={
+                        homeStatus.busy
+                          ? 'Loading your library…'
+                          : homeStatus.error
+                            ? 'Couldn’t reach Jellyfin'
+                            : 'Your library is empty'
+                      }
+                      body={homeStatus.error || undefined}
+                      action={
+                        homeStatus.error ? (
+                          <button className="pill secondary" data-initial onClick={reload}>
+                            Retry
+                          </button>
+                        ) : !homeStatus.busy ? (
+                          <button
+                            data-initial
+                            className="pill secondary"
+                            onClick={() => go({ view: 'library' }, true)}
+                          >
+                            Open library
+                          </button>
+                        ) : undefined
+                      }
+                    />
+                  </div>
+                )}
+                <div className="shelves">
+                  {homeRows.map((s) => (
+                    <Shelf key={s.name} {...s} onOpen={open} />
+                  ))}
+                </div>
+              </>
+            )}
+            {backgroundView === 'library' && (
+              <Browse libraries={home.libraries} onOpen={open} refresh={refresh} />
+            )}
+            {backgroundView === 'search' && <Browse search onOpen={open} refresh={refresh} />}
+            {backgroundView === 'saved' && <Saved later={home.later} onOpen={open} refresh={refresh} />}
+            {backgroundView === 'downloads' && (
+              <DownloadShelf open={(item) => play(item, { offline: true })} notify={notify} />
+            )}
+            {backgroundView === 'settings' && (
+              <Settings
+                key={profile.id}
+                profile={profile}
+                profiles={session.profiles}
+                preferences={preferences}
+                onPreferences={(p) => void savePreferences(p)}
+                onSession={updateSession}
+                add={() => go({ view: 'login' })}
+                fullscreen={() => void fullscreen()}
+                notify={notify}
+              />
+            )}
+          </div>
+          {route.view === 'details' && (
+            <TitlePage
+              key={route.item.Id}
+              initial={route.item}
+              later={home.later}
+              back={back}
+              open={open}
+              play={play}
+              change={changeItem}
+              download={fetchDownload}
+              notify={notify}
+            />
+          )}
+        </main>
+      </div>
+      {playing && (
+        <Player
+          key={playing.item.Id}
+          playing={playing}
+          preferences={preferences}
+          close={closePlayer}
+          next={(item) => play(item, { start: true })}
+          fullscreen={() => void fullscreen()}
+        />
+      )}
+      {toast && (
+        <div className="toast" role="status">
+          {toast}
+        </div>
+      )}
+    </>
+  );
+}
+
+function Browse({
+  libraries,
+  search,
+  onOpen,
+  refresh,
+  favorite,
+}: {
+  libraries?: Item[];
+  search?: boolean;
+  favorite?: boolean;
+  onOpen: (i: Item) => void;
+  refresh: number;
+}) {
+  const [parent, setParent] = useState<string>();
+  const [query, setQuery] = useState('');
+  const [keyboard, setKeyboard] = useState(false);
+  const [sort, setSort] = useState('SortName');
+  const [unwatched, setUnwatched] = useState(false);
+  const [order, setOrder] = useState('Ascending');
+  const [page, setPage] = useState<Page>();
+  const [start, setStart] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    if (search && !query.trim()) {
+      setPage(undefined);
+      setBusy(false);
+      setError('');
+      return;
+    }
+    let current = true;
+    setBusy(true);
+    setError('');
+    const timer = window.setTimeout(
+      () => {
+        void call<Page>('browse', {
+          parent: parent ?? null,
+          search: search ? query.trim() : null,
+          start,
+          favorite: !!favorite,
+          sort,
+          order,
+          unwatched,
+        })
+          .then((next) => {
+            if (!current) return;
+            setPage((old) =>
+              start && old
+                ? {
+                    ...next,
+                    items: [
+                      ...old.items,
+                      ...next.items.filter((i) => !old.items.some((o) => o.Id === i.Id)),
+                    ],
+                  }
+                : next,
+            );
+          })
+          .catch((e) => {
+            if (current) setError(message(e));
+          })
+          .finally(() => {
+            if (current) setBusy(false);
+          });
+      },
+      search ? 220 : 0,
+    );
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [parent, query, search, start, favorite, sort, order, unwatched, refresh, retry]);
+  function reset(action: () => void) {
+    setPage(undefined);
+    setStart(0);
+    action();
+  }
+  const heading = search ? 'Search' : favorite ? 'Favorites' : 'Library';
+  const sorts = [
+    ['SortName', 'Title'],
+    ['DateCreated', 'Date added'],
+    ['ProductionYear', 'Release year'],
+    ['CommunityRating', 'Rating'],
+  ];
+  const sortIndex = Math.max(
+    0,
+    sorts.findIndex(([key]) => key === sort),
+  );
+  function closeKeyboard() {
+    setKeyboard(false);
+    focusTarget('search-text');
+  }
+  return (
+    <section
+      className={'page browse' + (favorite ? ' favorites' : '')}
+      onKeyDown={(event) => {
+        if (keyboard && isBackKey(event.key)) {
+          event.preventDefault();
+          closeKeyboard();
+        }
+      }}
+    >
+      {!favorite && (
+        <header className="page-header">
+          <h1>{heading}</h1>
+        </header>
+      )}
+      {search ? (
+        <>
+          <div className="search-bar">
+            <Search />
+            <input
+              data-initial
+              data-focus-id="search-text"
+              data-remote-text
+              placeholder="Search movies and shows"
+              aria-label="Search movies and shows"
+              value={query}
+              onChange={(e) => reset(() => setQuery(e.target.value))}
+            />
+            <button
+              className="pill secondary"
+              aria-expanded={keyboard}
+              onClick={() => {
+                setKeyboard(!keyboard);
+                if (!keyboard) requestAnimationFrame(() => focusTarget('keyboard-start'));
+              }}
+            >
+              <KeyboardIcon />
+              Keyboard
+            </button>
+          </div>
+          {keyboard && (
+            <Keyboard query={query} setQuery={(q) => reset(() => setQuery(q))} close={closeKeyboard} />
+          )}
+        </>
+      ) : (
+        <>
+          {!!libraries?.length && (
+            <ChoiceList
+              values={['All titles', ...libraries.map((i) => i.Name)]}
+              active={libraries.find((i) => i.Id === parent)?.Name ?? 'All titles'}
+              onChange={(name) => reset(() => setParent(libraries.find((i) => i.Name === name)?.Id))}
+            />
+          )}
+          <div className="browse-options" data-focus-row>
+            <button
+              className="choice"
+              data-initial
+              onClick={() => reset(() => setSort(sorts[(sortIndex + 1) % sorts.length][0]))}
+            >
+              Sort by {sorts[sortIndex][1]}
+            </button>
+            <button
+              className="choice"
+              onClick={() => reset(() => setOrder((o) => (o === 'Ascending' ? 'Descending' : 'Ascending')))}
+            >
+              {order === 'Ascending' ? 'Ascending' : 'Descending'}
+            </button>
+            <button
+              className="choice"
+              aria-pressed={unwatched}
+              onClick={() => reset(() => setUnwatched(!unwatched))}
+            >
+              Unwatched
+            </button>
+          </div>
+        </>
+      )}
+      {busy && !page && <StateMessage title="Loading titles…" />}
+      {error && (
+        <StateMessage
+          title="Couldn’t load titles"
+          body={error}
+          action={
+            <button className="pill secondary" onClick={() => setRetry((x) => x + 1)}>
+              Retry
+            </button>
+          }
+        />
+      )}
+      {page &&
+        (page.items.length ? (
+          <Listing items={page.items} onOpen={onOpen} name={heading} />
+        ) : (
+          <StateMessage title="No matching titles" />
+        ))}
+      {page && page.items.length < (page.total ?? 0) && (
+        <button className="pill secondary more" disabled={busy} onClick={() => setStart(page.items.length)}>
+          {busy ? 'Loading…' : 'Load more'}
+          <ArrowRight />
+        </button>
+      )}
+    </section>
+  );
+}
+
+function Saved({ later, refresh, onOpen }: { later: Item[]; refresh: number; onOpen: (i: Item) => void }) {
+  const [tab, setTab] = useState('Watch Later');
+  return (
+    <section className="page saved">
+      <header className="page-header">
+        <h1>My list</h1>
+      </header>
+      <ChoiceList values={['Watch Later', 'Favorites']} active={tab} onChange={setTab} />
+      {tab === 'Favorites' ? (
+        <Browse favorite onOpen={onOpen} refresh={refresh} />
+      ) : later.length ? (
+        <Listing items={later} onOpen={onOpen} name="saved" />
+      ) : (
+        <StateMessage title="Nothing saved for later" body="Use Watch Later on a title to add it here." />
+      )}
+    </section>
+  );
+}
+
+function TitlePage({
+  initial,
+  later,
+  open,
+  play,
+  change,
+  back,
+  download,
+  notify,
+}: {
+  initial: Item;
+  later: Item[];
+  open: (i: Item) => void;
+  play: (i: Item, options?: Omit<Playing, 'item'>) => void;
+  change: (i: Item, a: string, on: boolean) => Promise<void>;
+  back: () => void;
+  download: (i: Item) => void;
+  notify: (s: string) => void;
+}) {
+  const [detail, setDetail] = useState<Details>({ item: initial, children: [] });
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [refresh, setRefresh] = useState(0);
+  const { item, children } = detail;
+  const saved = later.some((i) => i.Id === item.Id);
+  useEffect(() => {
+    let current = true;
+    void call<Details>('details', { id: initial.Id })
+      .then((data) => {
+        if (current) {
+          setDetail(data);
+          setError('');
+        }
+      })
+      .catch((e) => {
+        if (current) setError(message(e));
+      })
+      .finally(() => {
+        if (current) setLoading(false);
+      });
+    return () => {
+      current = false;
+    };
+  }, [initial.Id, refresh]);
+  async function action(key: 'favorite' | 'played' | 'later', on: boolean) {
+    try {
+      await change(item, key, on);
+      if (key !== 'later')
+        setDetail((d) => ({
+          ...d,
+          item: {
+            ...d.item,
+            UserData: { ...d.item.UserData, [key === 'favorite' ? 'IsFavorite' : 'Played']: on },
+          },
+        }));
+    } catch (e) {
+      notify(message(e));
+    }
+  }
+  const titleChildren = item.Type === 'Series' ? 'Seasons' : item.Type === 'Season' ? 'Episodes' : 'Titles';
+  function childOpen(i: Item) {
+    const index = children.findIndex((e) => e.Id === i.Id);
+    if (i.Type === 'Episode') play(i, { next: children[index + 1] });
+    else open(i);
+  }
+  return (
+    <>
+      <div className="hero-back">
+        <button
+          className="quiet"
+          data-focus-id="title-back"
+          data-initial={(!isVideo(item) && !children.length) || undefined}
+          onClick={back}
+        >
+          <ArrowLeft />
+          Back
+        </button>
+      </div>
+      <Hero item={item} compact>
+        {isVideo(item) && <PlayButton item={item} initial onClick={() => play(item)} />}
+        {isVideo(item) && resumeAt(item) > 0 && (
+          <button className="pill secondary" onClick={() => play(item, { start: true })}>
+            <Play />
+            Start over
+          </button>
+        )}
+        {!isVideo(item) && children.length > 0 && (
+          <button className="pill primary" data-initial onClick={() => childOpen(children[0])}>
+            Browse {titleChildren.toLowerCase()}
+            <ArrowRight />
+          </button>
+        )}
+        {item.Type !== 'Person' && (
+          <>
+            <button
+              className="icon-button action-icon"
+              data-focus-id="title-watch-later"
+              aria-label={saved ? 'Remove from Watch Later' : 'Watch Later'}
+              aria-pressed={saved}
+              onClick={() => void action('later', !saved)}
+            >
+              <Bookmark />
+            </button>
+            <button
+              className="icon-button action-icon"
+              data-focus-id="title-favorite"
+              aria-label={item.UserData?.IsFavorite ? 'Remove favorite' : 'Add favorite'}
+              aria-pressed={!!item.UserData?.IsFavorite}
+              onClick={() => void action('favorite', !item.UserData?.IsFavorite)}
+            >
+              <Heart />
+            </button>
+            {isVideo(item) && (
+              <>
+                <button
+                  className="icon-button action-icon"
+                  aria-label={item.UserData?.Played ? 'Mark unwatched' : 'Mark watched'}
+                  aria-pressed={!!item.UserData?.Played}
+                  onClick={() => void action('played', !item.UserData?.Played)}
+                >
+                  <Check />
+                </button>
+                <button
+                  className="icon-button action-icon"
+                  aria-label="Download"
+                  onClick={() => download(item)}
+                >
+                  <Download />
+                </button>
+              </>
+            )}
+          </>
+        )}
+      </Hero>
+      <div className="shelves">
+        {loading && !children.length && !isVideo(item) && (
+          <StateMessage title={`Loading ${titleChildren.toLowerCase()}…`} />
+        )}
+        {error && (
+          <StateMessage
+            title="Couldn’t load title details"
+            body={error}
+            action={
+              <button
+                className="pill secondary"
+                onClick={() => {
+                  setLoading(true);
+                  setRefresh((x) => x + 1);
+                }}
+              >
+                Retry
+              </button>
+            }
+          />
+        )}
+        <Shelf name={titleChildren} items={children} frame={item.Type === 'Season'} onOpen={open} />
+        <Shelf
+          name="Cast"
+          items={item.People?.slice(0, 18) ?? []}
+          onOpen={(p) => open({ ...p, Type: 'Person' })}
+        />
+      </div>
+    </>
+  );
+}
+
+function DownloadShelf({ open, notify }: { open: (i: Item) => void; notify: (s: string) => void }) {
+  const [data, setData] = useState<Downloads>();
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let current = true;
+    const poll = () =>
+      void call<Downloads>('downloads')
+        .then((d) => {
+          if (current) {
+            setData(d);
+            setError('');
+          }
+        })
+        .catch((e) => {
+          if (current) setError(message(e));
+        });
+    poll();
+    const timer = setInterval(poll, 1000);
+    return () => {
+      current = false;
+      clearInterval(timer);
+    };
+  }, []);
+  const remove = (id: string) => void call('remove_download', { id }).catch((e) => notify(message(e)));
+  return (
+    <section className="page">
+      <header className="page-header">
+        <h1>Downloads</h1>
+      </header>
+      {error && <StateMessage title="Couldn’t read downloads" body={error} />}
+      {!error && !data && <StateMessage title="Loading downloads…" />}
+      {data && (
+        <>
+          {!data.items.length && !data.inflight.length && (
+            <StateMessage
+              title="No downloads yet"
+              body="Download a movie or episode from its details page to watch offline."
+            />
+          )}
+          <ul className="settings-list downloads">
+            {data.inflight.map((job, i) => (
+              <li key={job.id}>
+                <div>
+                  <strong>
+                    Downloading{job.total ? ` · ${Math.round((100 * job.received) / job.total)}%` : ''}
+                  </strong>
+                  <small>{(job.received / 1_000_000).toFixed(1)} MB received</small>
+                </div>
+                <button
+                  className="pill secondary"
+                  data-initial={i === 0 || undefined}
+                  onClick={() => remove(job.id)}
+                >
+                  Cancel
+                </button>
+              </li>
+            ))}
+            {data.items.map((item, i) => (
+              <li key={item.Id}>
+                <div>
+                  <strong>{item.Name}</strong>
+                  <small>{((item.OfflineBytes ?? 0) / 1_000_000).toFixed(1)} MB</small>
+                </div>
+                <div className="actions" data-focus-row>
+                  <button
+                    className="pill primary"
+                    data-initial={i === 0 || undefined}
+                    data-focus-id={'offline:' + item.Id}
+                    onClick={() => open(item)}
+                  >
+                    {resumeAt(item) > 0 ? <Clock3 /> : <Play />}
+                    {resumeAt(item) > 0 ? 'Resume' : 'Play offline'}
+                  </button>
+                  <button
+                    className="icon-button"
+                    aria-label={`Delete download for ${item.Name}`}
+                    onClick={() => remove(item.Id)}
+                  >
+                    <Trash2 />
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </section>
+  );
+}

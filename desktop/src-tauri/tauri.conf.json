@@ -1,0 +1,24 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Findroid",
+  "version": "0.1.0",
+  "identifier": "dev.jdtech.findroid.desktop",
+  "build": {
+    "beforeDevCommand": "npm run dev -- --host 127.0.0.1 --port 1420 --strictPort",
+    "beforeBuildCommand": "npm run build",
+    "devUrl": "http://127.0.0.1:1420",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [{
+      "label": "main", "title": "Findroid", "width": 1440, "height": 900,
+      "minWidth": 800, "minHeight": 480, "center": true
+    }],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost http://127.0.0.1:*; img-src 'self' data: http://127.0.0.1:*; media-src 'self' blob: http://127.0.0.1:*; worker-src 'self' blob:"
+    }
+  },
+  "bundle": { "active": true, "targets": ["deb"], "icon": ["icons/icon.png"],
+    "linux": { "deb": { "depends": ["gstreamer1.0-libav", "gstreamer1.0-plugins-good"] } }
+  }
+}

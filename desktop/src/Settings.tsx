@@ -1,0 +1,265 @@
+import { useState } from 'react';
+import { Check, Monitor, RefreshCw, Trash2 } from 'lucide-react';
+import { AddAccount, ChoiceList, RowOrder } from './Theater';
+import {
+  call,
+  message,
+  qualityLabel,
+  qualityOptions,
+  subtitlePresets,
+  type Preferences,
+  type Profile,
+  type Session,
+  type SubtitleStyle,
+} from './model';
+
+const rgba = (hex: string, opacity: number) =>
+  /^#[0-9a-f]{6}$/i.test(hex)
+    ? `rgba(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(',')},${opacity / 100})`
+    : 'white';
+export function captionCss(s: SubtitleStyle) {
+  return {
+    color: rgba(s.color, s.opacity),
+    backgroundColor: rgba(s.background, s.background_opacity),
+    fontFamily: s.font,
+    fontSize: `${s.size / 100}em`,
+    textShadow: s.width
+      ? Array.from({ length: 8 }, (_, i) => {
+          const angle = (Math.PI * i) / 4;
+          return `${Math.cos(angle) * s.width}px ${Math.sin(angle) * s.width}px 0 ${s.stroke}`;
+        }).join(',')
+      : 'none',
+  };
+}
+export function Settings({
+  profile,
+  profiles,
+  preferences,
+  onPreferences,
+  onSession,
+  add,
+  fullscreen,
+  notify,
+}: {
+  profile: Profile;
+  profiles: Profile[];
+  preferences: Preferences;
+  onPreferences: (p: Preferences) => void;
+  onSession: (s: Session) => void;
+  add: () => void;
+  fullscreen: () => void;
+  notify: (text: string) => void;
+}) {
+  const [tab, setTab] = useState('Accounts');
+  const [remove, setRemove] = useState<Profile | null>(null);
+  const [scanning, setScanning] = useState(false);
+  async function account(command: string, id: string) {
+    try {
+      onSession(await call<Session>(command, { id }));
+    } catch (e) {
+      notify(message(e));
+    }
+  }
+  const style = preferences.subtitles;
+  const edit = (patch: Partial<SubtitleStyle>) =>
+    onPreferences({ ...preferences, subtitles: { ...style, ...patch } });
+  return (
+    <section className="page settings">
+      <header className="page-header">
+        <h1>Settings</h1>
+        <button className="pill secondary" onClick={fullscreen}>
+          <Monitor />
+          Toggle fullscreen
+        </button>
+      </header>
+      <ChoiceList values={['Accounts', 'Home', 'Playback', 'Subtitles']} active={tab} onChange={setTab} />
+      {tab === 'Accounts' && (
+        <div className="settings-content">
+          <div className="settings-heading">
+            <h2>Jellyfin accounts</h2>
+            <AddAccount action={add} />
+          </div>
+          <ul className="settings-list">
+            {profiles.map((p) => (
+              <li key={p.id}>
+                <div>
+                  <strong>
+                    {p.user} <span className="dim">on {p.server_name}</span>
+                  </strong>
+                  <small>{p.server}</small>
+                </div>
+                <div className="actions" data-focus-row>
+                  {p.id === profile.id ? (
+                    <span className="active-account">
+                      <Check />
+                      Active
+                    </span>
+                  ) : (
+                    <button className="pill secondary" onClick={() => void account('select_profile', p.id)}>
+                      Switch
+                    </button>
+                  )}
+                  <button
+                    className="icon-button"
+                    aria-label={`Remove ${p.user} from ${p.server_name}`}
+                    onClick={() => setRemove(p)}
+                  >
+                    <Trash2 />
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+          {remove && (
+            <div className="confirm" role="alert">
+              <p>Remove {remove.user} and this account’s local downloads?</p>
+              <button className="pill secondary" onClick={() => setRemove(null)}>
+                Cancel
+              </button>
+              <button
+                className="pill primary"
+                onClick={() => {
+                  void account('remove_profile', remove.id);
+                  setRemove(null);
+                }}
+              >
+                Remove account
+              </button>
+            </div>
+          )}
+          {profile.admin && (
+            <button
+              className="pill secondary"
+              disabled={scanning}
+              onClick={async () => {
+                setScanning(true);
+                try {
+                  await call('scan_library');
+                  notify('Library scan started.');
+                } catch (e) {
+                  notify(message(e));
+                } finally {
+                  setScanning(false);
+                }
+              }}
+            >
+              <RefreshCw />
+              {scanning ? 'Starting scan…' : 'Scan library'}
+            </button>
+          )}
+        </div>
+      )}
+      {tab === 'Home' && (
+        <div className="settings-content">
+          <h2>Home shelf order</h2>
+          <RowOrder
+            rows={preferences.rows}
+            hidden={preferences.hidden_rows}
+            onChange={(rows) => onPreferences({ ...preferences, rows })}
+            onToggle={(row) =>
+              onPreferences({
+                ...preferences,
+                hidden_rows: preferences.hidden_rows.includes(row)
+                  ? preferences.hidden_rows.filter((i) => i !== row)
+                  : [...preferences.hidden_rows, row],
+              })
+            }
+          />
+        </div>
+      )}
+      {tab === 'Playback' && (
+        <div className="settings-content">
+          <h2>Streaming quality</h2>
+          <ChoiceList
+            values={qualityOptions.map(qualityLabel)}
+            active={qualityLabel(preferences.quality)}
+            onChange={(label) =>
+              onPreferences({
+                ...preferences,
+                quality: qualityOptions.find((q) => qualityLabel(q) === label) ?? 0,
+              })
+            }
+          />
+          <label className="toggle">
+            <input
+              type="checkbox"
+              checked={preferences.skip_intro}
+              onChange={(e) => onPreferences({ ...preferences, skip_intro: e.target.checked })}
+            />
+            Automatically skip intros
+          </label>
+        </div>
+      )}
+      {tab === 'Subtitles' && (
+        <div className="settings-content captions-settings">
+          <div>
+            <h2>Subtitle presets</h2>
+            <ChoiceList
+              values={Object.keys(subtitlePresets)}
+              active={
+                Object.entries(subtitlePresets).find(([, s]) =>
+                  Object.entries(s).every(([key, value]) => style[key as keyof SubtitleStyle] === value),
+                )?.[0] ?? ''
+              }
+              onChange={(name) => onPreferences({ ...preferences, subtitles: subtitlePresets[name] })}
+            />
+            <div className="caption-preview" aria-label="Live subtitle preview">
+              <span style={captionCss(style)}>We’re just getting started.</span>
+            </div>
+          </div>
+          <div className="caption-fields">
+            <div className="font-options">
+              <strong>Font</strong>
+              <ChoiceList
+                values={['Sans serif', 'Serif', 'Monospace']}
+                active={
+                  style.font === 'monospace' ? 'Monospace' : style.font === 'serif' ? 'Serif' : 'Sans serif'
+                }
+                onChange={(name) =>
+                  edit({
+                    font: name === 'Monospace' ? 'monospace' : name === 'Serif' ? 'serif' : 'sans-serif',
+                  })
+                }
+              />
+            </div>
+            {(
+              [
+                ['Size', 'size', 75, 200],
+                ['Text opacity', 'opacity', 0, 100],
+                ['Background opacity', 'background_opacity', 0, 100],
+                ['Stroke width', 'width', 0, 6],
+              ] as const
+            ).map(([label, key, min, max]) => (
+              <label key={key}>
+                {label}
+                <input
+                  type="range"
+                  min={min}
+                  max={max}
+                  value={style[key]}
+                  onChange={(e) => edit({ [key]: +e.target.value })}
+                />
+                <span>
+                  {style[key]}
+                  {key !== 'width' && '%'}
+                </span>
+              </label>
+            ))}
+            {(
+              [
+                ['Text color', 'color'],
+                ['Background color', 'background'],
+                ['Stroke color', 'stroke'],
+              ] as const
+            ).map(([label, key]) => (
+              <label key={key}>
+                {label}
+                <input type="color" value={style[key]} onChange={(e) => edit({ [key]: e.target.value })} />
+              </label>
+            ))}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}

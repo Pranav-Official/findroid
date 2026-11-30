@@ -1,0 +1,475 @@
+import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
+import { focusTarget } from './focus';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Clapperboard, Play, Plus, X } from 'lucide-react';
+import { call, episode, isVideo, message, resumeAt, seconds, type Item, type Session } from './model';
+
+export function Brand() {
+  return (
+    <span className="brand">
+      <img src="/findroid.svg" alt="" />
+      Findroid
+    </span>
+  );
+}
+
+export function Artwork({ src, className = '' }: { src?: string; className?: string }) {
+  return (
+    <div className={'art ' + className}>
+      <Clapperboard aria-hidden="true" />
+      {src && (
+        <img
+          src={src}
+          alt=""
+          loading="lazy"
+          onError={(event) => {
+            event.currentTarget.hidden = true;
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+export function Meta({ item }: { item: Item }) {
+  const runtime = item.RunTimeTicks && Math.round(seconds(item.RunTimeTicks) / 60);
+  const line = [
+    episode(item),
+    item.ProductionYear,
+    item.OfficialRating,
+    runtime ? `${runtime} min` : '',
+    item.Genres?.slice(0, 2).join(' / '),
+  ].filter(Boolean);
+  return line.length ? (
+    <p className="meta">
+      {line.map((label, i) => (
+        <span key={i}>{label}</span>
+      ))}
+    </p>
+  ) : null;
+}
+
+export function Hero({
+  item,
+  children,
+  compact = false,
+}: {
+  item: Item;
+  children: ReactNode;
+  compact?: boolean;
+}) {
+  return (
+    <section className={'hero' + (compact ? ' detail-hero' : '')}>
+      {item.Backdrop && (
+        <div
+          className="hero-image"
+          style={{ '--backdrop': `url("${item.Backdrop.replaceAll('"', '%22')}")` } as CSSProperties}
+        />
+      )}
+      <div className="hero-content">
+        <h1>{item.Name}</h1>
+        <Meta item={item} />
+        {item.Overview && <p className="synopsis">{item.Overview}</p>}
+        <div className="actions" data-focus-row>
+          {children}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+export function OpenTitle({
+  item,
+  onOpen,
+  frame = false,
+  focusId,
+}: {
+  item: Item;
+  onOpen: () => void;
+  frame?: boolean;
+  focusId: string;
+}) {
+  const progress = item.UserData?.Played
+    ? 100
+    : (item.UserData?.PlayedPercentage ??
+      (item.RunTimeTicks ? (100 * resumeAt(item)) / seconds(item.RunTimeTicks) : 0));
+  return (
+    <button className={'tile' + (frame ? ' frame' : '')} data-focus-id={focusId} onClick={onOpen}>
+      <div className="tile-image">
+        <Artwork
+          key={item.Poster || item.Frame}
+          src={frame ? item.Frame || item.Poster : item.Poster || item.Frame}
+        />
+        {frame && progress > 0 && (
+          <div className="tile-progress">
+            <i style={{ width: `${Math.min(progress, 100)}%` }} />
+          </div>
+        )}
+      </div>
+      <span className="tile-title">{item.Name}</span>
+      {(episode(item) || item.Role) && <span className="tile-meta">{item.Role ?? episode(item)}</span>}
+    </button>
+  );
+}
+
+export function Shelf({
+  name,
+  items,
+  onOpen,
+  frame,
+}: {
+  name: string;
+  items: Item[];
+  onOpen: (i: Item) => void;
+  frame?: boolean;
+}) {
+  if (!items.length) return null;
+  return (
+    <section className="shelf">
+      <h2>{name}</h2>
+      <div className="shelf-track" data-focus-row>
+        {items.map((item) => (
+          <OpenTitle
+            key={item.Id}
+            item={item}
+            frame={frame}
+            focusId={name + ':' + item.Id}
+            onOpen={() => onOpen(item)}
+          />
+        ))}
+      </div>
+    </section>
+  );
+}
+
+export function Listing({
+  items,
+  onOpen,
+  name = 'grid',
+}: {
+  items: Item[];
+  onOpen: (i: Item) => void;
+  name?: string;
+}) {
+  return (
+    <div className="tiles">
+      {items.map((item) => (
+        <OpenTitle key={item.Id} focusId={name + ':' + item.Id} item={item} onOpen={() => onOpen(item)} />
+      ))}
+    </div>
+  );
+}
+
+export function PlayButton({
+  item,
+  onClick,
+  label,
+  initial,
+}: {
+  item: Item;
+  onClick: () => void;
+  label?: string;
+  initial?: boolean;
+}) {
+  return (
+    <button
+      className="pill primary"
+      data-focus-id="play-title"
+      data-initial={initial || undefined}
+      onClick={onClick}
+    >
+      <Play fill="currentColor" />
+      {label ?? (resumeAt(item) > 0 ? 'Resume' : isVideo(item) ? 'Play' : 'Browse episodes')}
+    </button>
+  );
+}
+
+export function StateMessage({
+  title,
+  body,
+  action,
+}: {
+  title: string;
+  body?: string;
+  action?: ReactNode;
+}) {
+  return (
+    <section className="state-message" role="status">
+      <h2>{title}</h2>
+      {body && <p>{body}</p>}
+      {action}
+    </section>
+  );
+}
+
+export function Login({ onDone, onBack }: { onDone: (s: Session) => void; onBack?: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [address, setAddress] = useState('');
+  const [code, setCode] = useState<{ id: string; code: string }>();
+  const complete = useRef(onDone);
+  complete.current = onDone;
+  useEffect(() => {
+    if (!code) return;
+    focusTarget('quick-cancel');
+    let current = true;
+    let timer = 0;
+    const poll = async () => {
+      try {
+        const session = await call<Session | null>('poll_quick_connect', { id: code.id });
+        if (!current) return;
+        if (session) complete.current(session);
+        else timer = window.setTimeout(poll, 2200);
+      } catch (e) {
+        if (current) {
+          setError(message(e));
+          setCode(undefined);
+        }
+      }
+    };
+    timer = window.setTimeout(poll, 1600);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+      void call('cancel_quick_connect', { id: code.id }).catch(() => {});
+    };
+  }, [code]);
+  async function quickConnect() {
+    if (!address.trim()) {
+      setError('Enter your Jellyfin address to request a code.');
+      return;
+    }
+    setError('');
+    setBusy(true);
+    try {
+      setCode(await call<{ id: string; code: string }>('start_quick_connect', { address }));
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = new FormData(e.currentTarget);
+    setError('');
+    setBusy(true);
+    try {
+      onDone(
+        await call<Session>('sign_in', {
+          address: form.get('address'),
+          username: form.get('username'),
+          password: form.get('password'),
+        }),
+      );
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <main className="welcome" data-focus-scope="active">
+      <div className="welcome-left">
+        <Brand />
+        <div>
+          <h1>
+            Your films.
+            <br />
+            Your big screen.
+          </h1>
+          <p>Connect to Jellyfin to watch your movies and shows.</p>
+        </div>
+      </div>
+      <section className="welcome-connect">
+        {onBack && (
+          <button className="quiet back" onClick={onBack}>
+            <ArrowLeft />
+            Back
+          </button>
+        )}
+        <h2>Connect a server</h2>
+        {code ? (
+          <div className="quick-connect">
+            <p>Open Quick Connect in a signed-in Jellyfin app and enter this code.</p>
+            <strong>{code.code}</strong>
+            <button
+              className="pill secondary"
+              data-focus-id="quick-cancel"
+              onClick={() => {
+                setCode(undefined);
+                requestAnimationFrame(() => focusTarget('server-address'));
+              }}
+            >
+              Cancel
+            </button>
+          </div>
+        ) : (
+          <form onSubmit={submit}>
+            <label>
+              Jellyfin address
+              <input
+                data-initial
+                data-focus-id="server-address"
+                name="address"
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
+                placeholder="http://192.168.1.10:8096"
+                required
+                autoCapitalize="off"
+                autoCorrect="off"
+              />
+            </label>
+            <label>
+              Username
+              <input name="username" required autoComplete="username" />
+            </label>
+            <label>
+              Password
+              <input name="password" type="password" autoComplete="current-password" />
+            </label>
+            {error && (
+              <p className="error" role="alert">
+                {error}
+              </p>
+            )}
+            <button className="pill primary" disabled={busy}>
+              {busy ? 'Connecting…' : 'Connect'}
+              <ArrowRight />
+            </button>
+            <button
+              type="button"
+              className="pill secondary"
+              disabled={busy}
+              onClick={() => void quickConnect()}
+            >
+              Quick Connect
+            </button>
+          </form>
+        )}
+      </section>
+    </main>
+  );
+}
+
+export function ChoiceList({
+  values,
+  active,
+  onChange,
+}: {
+  values: string[];
+  active: string;
+  onChange: (s: string) => void;
+}) {
+  return (
+    <div className="choice-list" data-focus-row>
+      {values.map((value) => (
+        <button
+          key={value}
+          className="choice"
+          aria-pressed={active === value}
+          onClick={() => onChange(value)}
+        >
+          {value}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function RowOrder({
+  rows,
+  hidden,
+  onChange,
+  onToggle,
+}: {
+  rows: string[];
+  hidden: string[];
+  onChange: (rows: string[]) => void;
+  onToggle: (row: string) => void;
+}) {
+  function move(i: number, direction: number) {
+    const next = [...rows];
+    const target = i + direction;
+    if (target < 0 || target >= next.length) return;
+    [next[i], next[target]] = [next[target], next[i]];
+    onChange(next);
+  }
+  return (
+    <ul className="settings-list">
+      {rows.map((row, i) => (
+        <li key={row}>
+          <label className="toggle shelf-toggle">
+            <input type="checkbox" checked={!hidden.includes(row)} onChange={() => onToggle(row)} />
+            {row}
+          </label>
+          <div className="actions" data-focus-row>
+            <button
+              className="icon-button"
+              aria-label={`Move ${row} up`}
+              disabled={!i}
+              onClick={() => move(i, -1)}
+            >
+              <ArrowUp />
+            </button>
+            <button
+              className="icon-button"
+              aria-label={`Move ${row} down`}
+              disabled={i === rows.length - 1}
+              onClick={() => move(i, 1)}
+            >
+              <ArrowDown />
+            </button>
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function Keyboard({
+  query,
+  setQuery,
+  close,
+}: {
+  query: string;
+  setQuery: (s: string) => void;
+  close: () => void;
+}) {
+  return (
+    <section className="keyboard" aria-label="On-screen keyboard">
+      {['QWERTYUIOP', 'ASDFGHJKL', 'ZXCVBNM', '1234567890'].map((row) => (
+        <div key={row} data-focus-row>
+          {[...row].map((key) => (
+            <button
+              data-focus-id={key === 'Q' ? 'keyboard-start' : undefined}
+              key={key}
+              onClick={() => setQuery(query + key.toLowerCase())}
+            >
+              {key}
+            </button>
+          ))}
+        </div>
+      ))}
+      <div data-focus-row>
+        <button onClick={() => setQuery(query.slice(0, -1))}>Delete</button>
+        <button onClick={() => setQuery(query + ' ')}>Space</button>
+        <button onClick={() => setQuery('')}>
+          <X />
+          Clear
+        </button>
+        <button className="primary" onClick={close}>
+          Done
+        </button>
+      </div>
+    </section>
+  );
+}
+
+export function AddAccount({ action }: { action: () => void }) {
+  return (
+    <button className="pill primary" onClick={action}>
+      <Plus />
+      Add account
+    </button>
+  );
+}

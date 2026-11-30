@@ -1,0 +1,94 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod api;
+mod media;
+mod state;
+
+use state::{App, Config};
+use std::{
+    collections::HashMap,
+    fs,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+use tauri::Manager;
+use uuid::Uuid;
+
+fn main() {
+    tauri::Builder::default()
+        .setup(|tauri| {
+            let root = tauri.path().app_local_data_dir()?;
+            fs::create_dir_all(root.join("downloads"))?;
+            for file in fs::read_dir(root.join("downloads"))? {
+                let path = file?.path();
+                if path.extension().is_some_and(|ext| ext == "part") {
+                    let _ = fs::remove_file(path);
+                }
+            }
+            let config = match fs::read(root.join("profiles.json")) {
+                Ok(bytes) => serde_json::from_slice::<Config>(&bytes)?,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Config::default(),
+                Err(e) => return Err(e.into()),
+            };
+            let device_path = root.join("device");
+            let device = match fs::read_to_string(&device_path) {
+                Ok(id) => id,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    let id = Uuid::new_v4().simple().to_string();
+                    fs::write(device_path, &id)?;
+                    id
+                }
+                Err(e) => return Err(e.into()),
+            };
+            let listener = std::net::TcpListener::bind(("127.0.0.1", 0))?;
+            listener.set_nonblocking(true)?;
+            let key = Uuid::new_v4().simple().to_string();
+            let app = App {
+                client: reqwest::Client::builder()
+                    .connect_timeout(Duration::from_secs(8))
+                    .read_timeout(Duration::from_secs(25))
+                    .redirect(reqwest::redirect::Policy::none())
+                    .build()?,
+                root,
+                device,
+                proxy: format!("http://{}/{key}", listener.local_addr()?),
+                config: Arc::new(Mutex::new(config)),
+                quick: Arc::new(Mutex::new(HashMap::new())),
+                transfers: Arc::new(Mutex::new(HashMap::new())),
+            };
+            let router = media::proxy(app.clone(), &key);
+            tauri::async_runtime::spawn(async move {
+                let listener =
+                    tokio::net::TcpListener::from_std(listener).expect("loopback listener");
+                if let Err(e) = axum::serve(listener, router).await {
+                    eprintln!("Media bridge stopped: {e}");
+                }
+            });
+            tauri.manage(app);
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            api::session,
+            api::sign_in,
+            api::start_quick_connect,
+            api::poll_quick_connect,
+            api::cancel_quick_connect,
+            api::select_profile,
+            api::remove_profile,
+            api::save_preferences,
+            api::home,
+            api::browse,
+            api::details,
+            api::next_episode,
+            api::item_action,
+            api::scan_library,
+            api::playback,
+            api::report,
+            media::downloads,
+            media::download,
+            media::remove_download,
+            media::offline_playback,
+        ])
+        .run(tauri::generate_context!())
+        .expect("could not start Findroid");
+}

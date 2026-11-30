@@ -1,0 +1,594 @@
+import { useEffect, useRef, useState } from 'react';
+import type Hls from 'hls.js';
+import {
+  ArrowLeft,
+  Captions,
+  FastForward,
+  Maximize,
+  Pause,
+  Play,
+  Rewind,
+  Settings2,
+  SkipForward,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
+import { captionCss } from './Settings';
+import { ChoiceList, StateMessage } from './Theater';
+import { focusTarget, isBackKey } from './focus';
+import {
+  call,
+  episode,
+  message,
+  qualityLabel,
+  qualityOptions,
+  resumeAt,
+  seconds,
+  time,
+  type Item,
+  type Preferences,
+  type Stream,
+} from './model';
+
+export interface Playing {
+  item: Item;
+  offline?: boolean;
+  start?: boolean;
+  next?: Item;
+}
+type Option = 'Quality' | 'Audio' | 'Subtitles' | 'Speed';
+
+export function Player({
+  playing,
+  preferences,
+  close,
+  next,
+  fullscreen,
+}: {
+  playing: Playing;
+  preferences: Preferences;
+  close: () => void;
+  next: (item: Item) => void;
+  fullscreen: () => void;
+}) {
+  const { item, offline } = playing;
+  const video = useRef<HTMLVideoElement>(null);
+  const player = useRef<HTMLElement>(null);
+  const position = useRef(playing.start ? 0 : resumeAt(item));
+  const wantPlay = useRef(true);
+  const ready = useRef(false);
+  const [stream, setStream] = useState<Stream>();
+  const [selectedQuality, setQuality] = useState(preferences.quality);
+  const [audio, setAudio] = useState<number>();
+  const [subtitle, setSubtitle] = useState<number>();
+  const [burn, setBurn] = useState<number>();
+  const [fallback, setFallback] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const [speed, setSpeed] = useState(1);
+  const [mediaTime, setMediaTime] = useState(position.current);
+  const [duration, setDuration] = useState(seconds(item.RunTimeTicks));
+  const [paused, setPaused] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [options, setOptions] = useState<Option>();
+  const [controls, setControls] = useState(true);
+  const [text, setText] = useState('');
+  const [nativeTracks, setNativeTracks] = useState<{ index: number; label: string }[]>([]);
+  const [nativeSelected, setNativeSelected] = useState<number>();
+  const lastInput = useRef(Date.now());
+  const optionButton = useRef('player-quality');
+
+  useEffect(() => {
+    const el = video.current!;
+    let cancelled = false;
+    setLoading(true);
+    setError('');
+    setStream(undefined);
+    setText('');
+    setNativeTracks([]);
+    ready.current = false;
+    let hls: Hls | undefined;
+    let selected: Stream | undefined;
+    let started = false;
+    const report = (phase: string) => {
+      if (!selected) return;
+      if (ready.current) position.current = el.currentTime;
+      void call('report', {
+        id: item.Id,
+        phase,
+        position: position.current,
+        paused: el.paused,
+        source: selected.source ?? null,
+        playSession: selected.session ?? null,
+        method: selected.method,
+        offline: !!offline,
+      }).catch(() => {});
+    };
+    const failed = () => {
+      if (cancelled) return;
+      if (!offline && selected?.method === 'DirectPlay' && !fallback) setFallback(true);
+      else {
+        setError(
+          offline
+            ? 'This file could not be decoded by the desktop media engine.'
+            : 'The video stream could not be played. Try another quality or retry.',
+        );
+        setLoading(false);
+      }
+    };
+    const update = () => {
+      setMediaTime(el.currentTime);
+      if (ready.current) position.current = el.currentTime;
+    };
+    const metadata = () => {
+      el.currentTime = Number.isFinite(el.duration)
+        ? Math.min(el.duration, position.current)
+        : position.current;
+      if (Number.isFinite(el.duration)) setDuration(el.duration);
+      ready.current = true;
+      setLoading(false);
+      if (!started) {
+        started = true;
+        report('start');
+      }
+      if (wantPlay.current) void el.play().catch(() => setPaused(true));
+    };
+    const syncTracks = () =>
+      setNativeTracks(
+        Array.from(el.textTracks).flatMap((track, index) =>
+          track.id === 'selected-text'
+            ? []
+            : [{ index, label: track.label || track.language || `Embedded track ${index + 1}` }],
+        ),
+      );
+    const play = () => {
+      wantPlay.current = true;
+      setPaused(false);
+      report('progress');
+    };
+    const pause = () => {
+      if (cancelled || !ready.current) return;
+      wantPlay.current = false;
+      setPaused(true);
+      report('progress');
+    };
+    const seeked = () => report('progress');
+    const flush = () => {
+      if (started) report('stop');
+    };
+    el.addEventListener('loadedmetadata', metadata);
+    el.addEventListener('timeupdate', update);
+    el.addEventListener('play', play);
+    el.addEventListener('pause', pause);
+    el.addEventListener('seeked', seeked);
+    el.addEventListener('error', failed);
+    el.textTracks.addEventListener('addtrack', syncTracks);
+    el.textTracks.addEventListener('removetrack', syncTracks);
+    window.addEventListener('pagehide', flush);
+    const interval = window.setInterval(() => {
+      if (started) report('progress');
+    }, 10_000);
+    const request = offline
+      ? call<Stream>('offline_playback', { id: item.Id })
+      : call<Stream>('playback', {
+          id: item.Id,
+          quality: selectedQuality,
+          fallback,
+          audio: audio ?? null,
+          subtitle: burn ?? null,
+        });
+    void request
+      .then(async (data) => {
+        if (cancelled) return;
+        selected = data;
+        setStream(data);
+        const hlsStream = data.method === 'Transcode';
+        const HlsPlayer = hlsStream ? (await import('hls.js')).default : null;
+        if (cancelled) return;
+        if (HlsPlayer?.isSupported()) {
+          hls = new HlsPlayer({ enableWorker: false, lowLatencyMode: false });
+          hls.on(HlsPlayer.Events.ERROR, (_, error) => {
+            if (error.fatal) failed();
+          });
+          hls.loadSource(data.url);
+          hls.attachMedia(el);
+        } else {
+          el.src = data.url;
+        }
+      })
+      .catch((e) => {
+        if (!cancelled) {
+          setError(message(e));
+          setLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+      if (started) report('stop');
+      el.removeEventListener('loadedmetadata', metadata);
+      el.removeEventListener('timeupdate', update);
+      el.removeEventListener('play', play);
+      el.removeEventListener('pause', pause);
+      el.removeEventListener('seeked', seeked);
+      el.removeEventListener('error', failed);
+      el.textTracks.removeEventListener('addtrack', syncTracks);
+      el.textTracks.removeEventListener('removetrack', syncTracks);
+      window.removeEventListener('pagehide', flush);
+      hls?.destroy();
+      el.pause();
+      el.removeAttribute('src');
+      el.load();
+    };
+  }, [item.Id, offline, selectedQuality, fallback, retry, audio, burn]);
+
+  useEffect(() => {
+    if (video.current) video.current.playbackRate = speed;
+  }, [speed, stream]);
+  useEffect(() => {
+    const el = video.current!;
+    const track =
+      subtitle != null
+        ? Array.from(el.textTracks).find((t) => t.id === 'selected-text')
+        : nativeSelected != null
+          ? el.textTracks[nativeSelected]
+          : undefined;
+    for (const t of Array.from(el.textTracks)) t.mode = t === track ? 'hidden' : 'disabled';
+    if (!track) {
+      setText('');
+      return;
+    }
+    const update = () =>
+      setText(
+        Array.from(track.activeCues ?? [])
+          .map((cue) => ('text' in cue ? String(cue.text).replace(/<[^>]*>/g, '') : ''))
+          .join('\n'),
+      );
+    const trackElement = el.querySelector('track');
+    trackElement?.addEventListener('load', update);
+    track.addEventListener('cuechange', update);
+    update();
+    return () => {
+      setText('');
+      trackElement?.removeEventListener('load', update);
+      track.removeEventListener('cuechange', update);
+    };
+  }, [stream, subtitle, nativeSelected, nativeTracks.length]);
+
+  useEffect(() => {
+    focusTarget('player-toggle');
+    const timer = window.setInterval(() => {
+      if (Date.now() - lastInput.current > 4600) setControls(false);
+    }, 500);
+    return () => clearInterval(timer);
+  }, []);
+  useEffect(() => {
+    if (!options) return;
+    requestAnimationFrame(() => focusTarget('option-close'));
+  }, [options]);
+
+  function seek(value: number) {
+    const el = video.current;
+    if (el && Number.isFinite(el.duration)) el.currentTime = Math.min(el.duration, Math.max(0, value));
+  }
+  function toggle() {
+    const el = video.current;
+    if (!el) return;
+    if (el.paused) void el.play().catch(() => {});
+    else el.pause();
+  }
+  function wake() {
+    lastInput.current = Date.now();
+    setControls(true);
+  }
+  function choose(option: Option) {
+    optionButton.current = 'player-' + option.toLowerCase();
+    setOptions(option);
+  }
+  function dismiss() {
+    setOptions(undefined);
+    wake();
+    requestAnimationFrame(() => focusTarget(optionButton.current));
+  }
+  function selectSubtitle(index?: number, bitmap = false) {
+    setNativeSelected(undefined);
+    setSubtitle(bitmap ? undefined : index);
+    setBurn(bitmap ? index : undefined);
+  }
+  const segment = stream?.segments.find(
+    (s) =>
+      ['Intro', 'Outro', 'Preview', 'Recap'].includes(s.Type) &&
+      mediaTime >= seconds(s.StartTicks) &&
+      mediaTime < seconds(s.EndTicks),
+  );
+  useEffect(() => {
+    if (preferences.skip_intro && segment?.Type === 'Intro') seek(seconds(segment.EndTicks));
+  }, [segment, preferences.skip_intro]);
+
+  const shown = controls || paused || loading || !!options || !!error || !!segment;
+  useEffect(() => {
+    if (!shown) player.current?.focus({ preventScroll: true });
+  }, [shown]);
+  const availableSubtitle = stream?.tracks.find((t) => t.index === subtitle && t.kind === 'subtitle');
+  const serverAudio = stream?.tracks.filter((t) => t.kind === 'audio') ?? [];
+  const serverSubtitles = stream?.tracks.filter((t) => t.kind === 'subtitle') ?? [];
+  return (
+    <section
+      className="player"
+      ref={player}
+      tabIndex={-1}
+      data-focus-scope="active"
+      onMouseMove={wake}
+      onKeyDown={(e) => {
+        wake();
+        if (isBackKey(e.key) || (e.key === 'Backspace' && e.target instanceof HTMLButtonElement)) {
+          e.preventDefault();
+          e.stopPropagation();
+          if (options) dismiss();
+          else close();
+        } else if (!shown && e.key.startsWith('Arrow')) {
+          e.preventDefault();
+          requestAnimationFrame(() => focusTarget('player-toggle'));
+        } else if (['k', 'mediaplaypause'].includes(e.key.toLowerCase())) {
+          e.preventDefault();
+          toggle();
+        } else if (e.key === 'MediaStop') {
+          e.preventDefault();
+          close();
+        } else if (e.key === 'MediaTrackNext' && playing.next) {
+          e.preventDefault();
+          next(playing.next);
+        }
+      }}
+    >
+      <video
+        ref={video}
+        crossOrigin="anonymous"
+        preload="auto"
+        playsInline
+        onClick={toggle}
+        onEnded={() => {
+          if (playing.next) next(playing.next);
+          else close();
+        }}
+      >
+        {availableSubtitle?.url && (
+          <track
+            id="selected-text"
+            kind="subtitles"
+            src={availableSubtitle.url}
+            label={availableSubtitle.label}
+          />
+        )}
+      </video>
+      {text && (
+        <div className={'video-caption' + (shown ? ' controls-shown' : '')}>
+          <span style={captionCss(preferences.subtitles)}>{text}</span>
+        </div>
+      )}
+      {shown && (
+        <>
+          <div className="player-top">
+            <button className="icon-button" aria-label="Back to browsing" onClick={close}>
+              <ArrowLeft />
+            </button>
+            <div>
+              <strong>{item.Name}</strong>
+              <small>{episode(item)}</small>
+            </div>
+            <button className="icon-button tail" aria-label="Toggle fullscreen" onClick={fullscreen}>
+              <Maximize />
+            </button>
+          </div>
+          <div className="player-center">
+            {loading && !error && <p className="player-status">Opening video…</p>}
+            {error && (
+              <StateMessage
+                title="Playback interrupted"
+                body={error}
+                action={
+                  <button className="pill primary" onClick={() => setRetry(retry + 1)}>
+                    Retry
+                  </button>
+                }
+              />
+            )}
+          </div>
+          <div className="player-bottom">
+            {segment && !options && (
+              <button className="pill secondary segment" onClick={() => seek(seconds(segment.EndTicks))}>
+                Skip {segment.Type.toLowerCase()}
+                <SkipForward />
+              </button>
+            )}
+            <div className="timeline">
+              <time>{time(mediaTime)}</time>
+              <input
+                aria-label="Playback position"
+                type="range"
+                min={0}
+                max={duration || 1}
+                step={1}
+                value={mediaTime}
+                onChange={(e) => seek(+e.target.value)}
+              />
+              <time>{time(duration)}</time>
+            </div>
+            <div className="transport" data-focus-row>
+              <button
+                className="icon-button"
+                aria-label="Rewind 10 seconds"
+                onClick={() => seek(mediaTime - 10)}
+              >
+                <Rewind />
+              </button>
+              <button
+                className="icon-button primary"
+                data-focus-id="player-toggle"
+                data-initial
+                aria-label={paused ? 'Play' : 'Pause'}
+                onClick={toggle}
+              >
+                {paused ? <Play fill="currentColor" /> : <Pause fill="currentColor" />}
+              </button>
+              <button
+                className="icon-button"
+                aria-label="Forward 30 seconds"
+                onClick={() => seek(mediaTime + 30)}
+              >
+                <FastForward />
+              </button>
+              {playing.next && (
+                <button
+                  className="icon-button"
+                  aria-label="Next episode"
+                  onClick={() => next(playing.next!)}
+                >
+                  <SkipForward />
+                </button>
+              )}
+              <button
+                className="icon-button"
+                aria-label={muted ? 'Unmute' : 'Mute'}
+                onClick={() => {
+                  setMuted(!muted);
+                  video.current!.muted = !muted;
+                }}
+              >
+                {muted ? <VolumeX /> : <Volume2 />}
+              </button>
+              <span className="tail" />
+              {!offline && (
+                <button className="quiet" data-focus-id="player-quality" onClick={() => choose('Quality')}>
+                  <Settings2 />
+                  {qualityLabel(selectedQuality)}
+                </button>
+              )}
+              {serverAudio.length > 0 && (
+                <button className="quiet" data-focus-id="player-audio" onClick={() => choose('Audio')}>
+                  Audio
+                </button>
+              )}
+              {(serverSubtitles.length > 0 || nativeTracks.length > 0) && (
+                <button
+                  className="quiet"
+                  data-focus-id="player-subtitles"
+                  onClick={() => choose('Subtitles')}
+                >
+                  <Captions />
+                  Subtitles
+                </button>
+              )}
+              <button className="quiet" data-focus-id="player-speed" onClick={() => choose('Speed')}>
+                {speed}×
+              </button>
+            </div>
+          </div>
+        </>
+      )}
+      {options && (
+        <div className="option-scrim" data-focus-scope="active">
+          <section className="option-panel" aria-label={options}>
+            <header>
+              <h2>{options}</h2>
+              <button className="quiet" data-focus-id="option-close" onClick={dismiss}>
+                Done
+              </button>
+            </header>
+            {options === 'Quality' && (
+              <ChoiceList
+                values={qualityOptions.map(qualityLabel)}
+                active={qualityLabel(selectedQuality)}
+                onChange={(label) => {
+                  const q = qualityOptions.find((q) => qualityLabel(q) === label) ?? 0;
+                  setFallback(false);
+                  setQuality(q);
+                  dismiss();
+                }}
+              />
+            )}
+            {options === 'Speed' && (
+              <ChoiceList
+                values={['0.75', '1', '1.25', '1.5', '2']}
+                active={String(speed)}
+                onChange={(value) => {
+                  setSpeed(+value);
+                  dismiss();
+                }}
+              />
+            )}
+            {options === 'Audio' && (
+              <div className="option-items">
+                <button
+                  className="choice"
+                  aria-pressed={audio == null}
+                  onClick={() => {
+                    setAudio(undefined);
+                    dismiss();
+                  }}
+                >
+                  Default
+                </button>
+                {serverAudio.map((t) => (
+                  <button
+                    className="choice"
+                    key={t.index}
+                    aria-pressed={audio === t.index}
+                    onClick={() => {
+                      setAudio(t.index);
+                      dismiss();
+                    }}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+            )}
+            {options === 'Subtitles' && (
+              <div className="option-items">
+                <button
+                  className="choice"
+                  aria-pressed={subtitle == null && burn == null && nativeSelected == null}
+                  onClick={() => {
+                    selectSubtitle();
+                    dismiss();
+                  }}
+                >
+                  Off
+                </button>
+                {serverSubtitles.map((t) => (
+                  <button
+                    className="choice"
+                    key={t.index}
+                    aria-pressed={subtitle === t.index || burn === t.index}
+                    onClick={() => {
+                      selectSubtitle(t.index, !t.url);
+                      dismiss();
+                    }}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+                {!serverSubtitles.length &&
+                  nativeTracks.map((t) => (
+                    <button
+                      className="choice"
+                      key={t.index}
+                      aria-pressed={nativeSelected === t.index}
+                      onClick={() => {
+                        setNativeSelected(t.index);
+                        dismiss();
+                      }}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+    </section>
+  );
+}
