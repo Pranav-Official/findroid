@@ -536,6 +536,13 @@ export function Seerr({ username }: { username: string }) {
             ) : !hasContent && !more ? (
               <StateMessage
                 title={feed === 'requests' ? 'No requests yet' : 'No titles found'}
+                action={
+                  query ? (
+                    <button className="pill secondary" onClick={search}>
+                      Search again
+                    </button>
+                  ) : undefined
+                }
                 body={
                   feed === 'requests'
                     ? 'New requests and their approval status will appear here.'

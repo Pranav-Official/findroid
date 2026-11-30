@@ -568,7 +568,9 @@ constructor(@ApplicationContext context: Context, private val jellyfin: Jellyfin
             if (body == null && !signingIn && collect == null && session != null) {
                 val key = ReadKey(address, session, request.url.toString())
                 val ttl = if (route in setOf("request", "auth/me")) 30_000L else 120_000L
-                reads.get(key, ttl) { readWithRetry(request).also { decodeResponse(it, decode) } }
+                reads.get(key, ttl, cacheable = { !isEmptySearch(route, it) }) {
+                    readWithRetry(request, route).also { decodeResponse(it, decode) }
+                }
             } else {
                 withContext(Dispatchers.IO) {
                     execute(request, timeout * 1_000L, signingIn, collect)
@@ -577,7 +579,7 @@ constructor(@ApplicationContext context: Context, private val jellyfin: Jellyfin
         return decodeResponse(raw, decode)
     }
 
-    private suspend fun readWithRetry(request: Request): String {
+    private suspend fun readWithRetry(request: Request, route: String): String {
         // Repeating a read is safe. Sign-in and media requests are never retried here.
         val deadline = SystemClock.elapsedRealtime() + 22_000L
         for (attempt in 0..2) {
@@ -585,7 +587,10 @@ constructor(@ApplicationContext context: Context, private val jellyfin: Jellyfin
             val remaining = deadline - SystemClock.elapsedRealtime()
             if (remaining <= 0) throw IOException("Seerr took too long to respond.")
             try {
-                return execute(request, timeoutMillis = remaining)
+                val raw = execute(request, timeoutMillis = remaining)
+                // Seerr turns upstream search errors into HTTP 200 with empty results.
+                if (attempt < 2 && isEmptySearch(route, raw)) continue
+                return raw
             } catch (error: IOException) {
                 val cause = error.cause
                 val transient =
@@ -663,6 +668,10 @@ constructor(@ApplicationContext context: Context, private val jellyfin: Jellyfin
         .getOrElse { throw IOException("Seerr returned an unreadable response.") }
 }
 
+private fun isEmptySearch(route: String, raw: String): Boolean =
+    route in setOf("search", "search/keyword", "search/company") &&
+        runCatching { JSONObject(raw).optJSONArray("results")?.length() == 0 }.getOrDefault(false)
+
 private class SeerrHttpError(val status: Int, message: String) : IOException(message)
 
 private data class ReadKey(val address: String, val session: String, val path: String) {
@@ -675,15 +684,29 @@ private class SeerrReadCache {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val reads = LinkedHashMap<ReadKey, Entry>(16, 0.75f, true)
 
-    suspend fun get(key: ReadKey, ttl: Long, read: suspend () -> String): String {
+    suspend fun get(
+        key: ReadKey,
+        ttl: Long,
+        cacheable: (String) -> Boolean,
+        read: suspend () -> String,
+    ): String {
         val response =
             synchronized(reads) {
                 val cached = reads[key]
                 if (cached != null && SystemClock.elapsedRealtime() < cached.expiresAt) {
                     cached.response
                 } else {
-                    val pending = scope.async(start = CoroutineStart.LAZY) { read() }
-                    val entry = Entry(pending)
+                    lateinit var entry: Entry
+                    val pending =
+                        scope.async(start = CoroutineStart.LAZY) {
+                            read().also { raw ->
+                                if (!cacheable(raw))
+                                    synchronized(reads) {
+                                        if (reads[key] === entry) reads.remove(key)
+                                    }
+                            }
+                        }
+                    entry = Entry(pending)
                     reads[key] = entry
                     if (reads.size > 100) reads.remove(reads.keys.first())
                     pending.invokeOnCompletion { failure ->

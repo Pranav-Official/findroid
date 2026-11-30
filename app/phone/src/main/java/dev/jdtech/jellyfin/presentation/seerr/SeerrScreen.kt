@@ -372,6 +372,10 @@ internal fun SeerrScreen(viewModel: SeerrViewModel = hiltViewModel()) {
                                         ),
                                         style = MaterialTheme.typography.titleLarge,
                                     )
+                                    if (state.query.isNotBlank())
+                                        TextButton(onClick = { viewModel.search(state.query) }) {
+                                            Text(stringResource(R.string.seerr_search_again))
+                                        }
                                     if (requests)
                                         Text(
                                             stringResource(R.string.seerr_no_requests_hint),

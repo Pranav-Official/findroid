@@ -141,4 +141,5 @@
     <string name="seerr_find_options">Find an option</string>
     <string name="seerr_type_options">Start typing to search.</string>
     <string name="seerr_no_options">No matches.</string>
+    <string name="seerr_search_again">Search again</string>
 </resources>

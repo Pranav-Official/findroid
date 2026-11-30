@@ -155,6 +155,13 @@ fn query_path(path: &str, pairs: &[(&str, &str)]) -> String {
     format!("{path}?{query}")
 }
 
+fn empty_search(route: &str, value: &Value) -> bool {
+    matches!(
+        route.split('?').next(),
+        Some("search" | "search/keyword" | "search/company")
+    ) && value["results"].as_array().is_some_and(Vec::is_empty)
+}
+
 #[derive(PartialEq, Eq)]
 struct ReadKey {
     address: String,
@@ -181,10 +188,12 @@ impl ReadCache {
         let mut reads = self.0.lock().unwrap();
         if let Some(index) = reads.iter().position(|(saved, _)| *saved == key) {
             let (key, entry) = reads.remove(index).unwrap();
-            if entry
-                .get()
-                .is_none_or(|(time, result)| result.is_ok() && time.elapsed() < ttl)
-            {
+            if entry.get().is_none_or(|(time, result)| {
+                result
+                    .as_ref()
+                    .is_ok_and(|value| !empty_search(&key.path, value))
+                    && time.elapsed() < ttl
+            }) {
                 reads.push_back((key, entry.clone()));
                 return entry;
             }
@@ -274,8 +283,13 @@ async fn read_with_retry(app: &App, connection: &Connection, route: &str) -> Res
         let response = checked(response, false).await?;
         match response.bytes().await {
             Ok(bytes) => {
-                return serde_json::from_slice(&bytes)
-                    .map_err(|_| "Seerr returned an unreadable response.".into())
+                let value: Value = serde_json::from_slice(&bytes)
+                    .map_err(|_| "Seerr returned an unreadable response.")?;
+                // Seerr reports upstream search failures as successful empty pages.
+                if attempt < 2 && empty_search(route, &value) {
+                    continue;
+                }
+                return Ok(value);
             }
             Err(error) if attempt < 2 && (error.is_timeout() || error.is_body()) => continue,
             Err(_) => {
@@ -802,6 +816,41 @@ pub async fn seerr_requests(app: State<'_, App>, offset: u32) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn search_cache_reuses_results_but_discards_successful_empty_pages() {
+        let cache = ReadCache::default();
+        let key = || ReadKey {
+            address: "http://localhost:5055".into(),
+            user: 1,
+            session: "fixture".into(),
+            path: "search?page=1&query=doraemon".into(),
+        };
+        let first = cache.entry(key(), Duration::from_secs(120));
+        first
+            .set((Instant::now(), Ok(json!({"results":[],"totalResults":0}))))
+            .unwrap();
+        let next = cache.entry(key(), Duration::from_secs(120));
+        assert!(!Arc::ptr_eq(&first, &next));
+        next.set((
+            Instant::now(),
+            Ok(json!({"results":[{"id":65733,"mediaType":"tv"}]})),
+        ))
+        .unwrap();
+        assert!(Arc::ptr_eq(
+            &next,
+            &cache.entry(key(), Duration::from_secs(120))
+        ));
+        assert!(!empty_search(
+            "search",
+            &json!({"message":"invalid response"})
+        ));
+        assert!(!empty_search("request", &json!({"results":[]})));
+        assert!(empty_search(
+            "search/keyword?query=space",
+            &json!({"results":[]})
+        ));
+    }
 
     #[test]
     fn supplemental_routes_are_allowlisted_and_keep_identifiers_numeric() {
