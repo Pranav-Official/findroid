@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="player_external_display">Playing on %1$s</string>
     <color name="studio_player_ink">#151022</color>
     <color name="studio_player_lime">#D8F965</color>
     <color name="studio_player_ivory">#FFF8EA</color>

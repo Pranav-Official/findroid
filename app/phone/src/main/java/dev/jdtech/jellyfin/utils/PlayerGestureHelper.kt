@@ -583,7 +583,7 @@ class PlayerGestureHelper(
 
         @Suppress("ClickableViewAccessibility")
         playerView.setOnTouchListener { _, event ->
-            if (playerView.useController) {
+            if (playerView.player != null && playerView.useController) {
                 currentNumberOfPointers = event.pointerCount
                 when (event.pointerCount) {
                     1 -> {

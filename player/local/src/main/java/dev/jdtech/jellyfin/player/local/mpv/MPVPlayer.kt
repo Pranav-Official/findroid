@@ -406,6 +406,8 @@ private constructor(
     private var isPlayerReady: Boolean = false
     private var released: Boolean = false
     private var currentSurfaceView: SurfaceView? = null
+    private var attachedVideoHolder: SurfaceHolder? = null
+    private var waitingForVideoFrame = false
     private var currentSurfaceSize: Size = Size.UNKNOWN
     private var isSeekable: Boolean = false
     private var currentMediaItemIndex: Int = 0
@@ -558,18 +560,22 @@ private constructor(
                     }
                 }
                 MpvEvent.MPV_EVENT_PLAYBACK_RESTART -> {
-                    if (!isPlayerReady) {
+                    val firstPlayback = !isPlayerReady
+                    if (firstPlayback) {
                         isPlayerReady = true
                         seekTo(C.TIME_UNSET)
                         if (playWhenReady) {
                             Timber.d("Starting playback...")
                             mpv.setPropertyBoolean("pause", false)
                         }
+                    } else {
+                        setPlayerStateAndNotifyIfChanged(playbackState = STATE_READY)
+                    }
+                    if (firstPlayback || waitingForVideoFrame) {
+                        waitingForVideoFrame = false
                         for (videoListener in videoListeners) {
                             videoListener.onRenderedFirstFrame()
                         }
-                    } else {
-                        setPlayerStateAndNotifyIfChanged(playbackState = STATE_READY)
                     }
                 }
                 else -> Unit
@@ -1197,6 +1203,7 @@ private constructor(
         // Remove the surface callbacks before destroying mpv.
         currentSurfaceView?.holder?.removeCallback(surfaceHolder)
         currentSurfaceView = null
+        attachedVideoHolder = null
         // Pure Java: removes this from the observer list, no libmpv call.
         mpvLib.removeObserver(this)
         // destroy() waits for mpv's core to quit, and a core stuck on a wedged decoder or a dead
@@ -1430,9 +1437,22 @@ private constructor(
      * @param surfaceView The surface view.
      */
     override fun setVideoSurfaceView(surfaceView: SurfaceView?) {
-        currentSurfaceView?.holder?.removeCallback(surfaceHolder)
+        if (currentSurfaceView === surfaceView) return
+        currentSurfaceView?.holder?.let { previous ->
+            previous.removeCallback(surfaceHolder)
+            surfaceHolder.surfaceDestroyed(previous)
+        }
         currentSurfaceView = surfaceView
-        surfaceView?.holder?.addCallback(surfaceHolder)
+        surfaceView?.holder?.let { holder ->
+            holder.addCallback(surfaceHolder)
+            // An already-created surface (for example on an attached secondary display) will
+            // not send a new surfaceCreated callback merely because a callback was added.
+            if (holder.surface.isValid) {
+                val frame = holder.surfaceFrame
+                surfaceHolder.surfaceCreated(holder)
+                surfaceHolder.surfaceChanged(holder, 0, frame.width(), frame.height())
+            }
+        }
     }
 
     /**
@@ -1442,10 +1462,7 @@ private constructor(
      * @param surfaceView The texture view to clear.
      */
     override fun clearVideoSurfaceView(surfaceView: SurfaceView?) {
-        if (surfaceView === currentSurfaceView) {
-            surfaceView?.holder?.removeCallback(surfaceHolder)
-            currentSurfaceView = null
-        }
+        if (surfaceView === currentSurfaceView) setVideoSurfaceView(null)
     }
 
     /**
@@ -1610,6 +1627,9 @@ private constructor(
              * @param holder The SurfaceHolder whose surface is being created.
              */
             override fun surfaceCreated(holder: SurfaceHolder) {
+                if (holder !== currentSurfaceView?.holder || holder === attachedVideoHolder) return
+                attachedVideoHolder = holder
+                waitingForVideoFrame = true
                 mpv.attachSurface(holder.surface)
                 mpv.setOptionString("force-window", "yes")
                 mpv.setOptionString("vo", videoOutput)
@@ -1631,6 +1651,7 @@ private constructor(
                 width: Int,
                 height: Int,
             ) {
+                if (holder !== attachedVideoHolder || width <= 0 || height <= 0) return
                 currentSurfaceSize = Size(width, height)
                 mpv.setPropertyString("android-surface-size", "${width}x$height")
             }
@@ -1644,6 +1665,10 @@ private constructor(
              * @param holder The SurfaceHolder whose surface is being destroyed.
              */
             override fun surfaceDestroyed(holder: SurfaceHolder) {
+                if (holder !== attachedVideoHolder) return
+                attachedVideoHolder = null
+                waitingForVideoFrame = false
+                currentSurfaceSize = Size.UNKNOWN
                 mpv.setOptionString("vo", "null")
                 mpv.setOptionString("force-window", "no")
                 mpv.detachSurface()

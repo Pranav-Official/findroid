@@ -19,7 +19,6 @@ import android.view.SurfaceView
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
-import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.Space
@@ -38,8 +37,10 @@ import androidx.media3.ui.PlayerControlView
 import androidx.media3.ui.PlayerView
 import dagger.hilt.android.AndroidEntryPoint
 import dev.jdtech.jellyfin.databinding.ActivityPlayerBinding
+import dev.jdtech.jellyfin.player.local.mpv.MPVPlayer
 import dev.jdtech.jellyfin.player.local.presentation.PlayerEvents
 import dev.jdtech.jellyfin.player.local.presentation.PlayerViewModel
+import dev.jdtech.jellyfin.presentation.player.PlaybackDisplay
 import dev.jdtech.jellyfin.presentation.player.QualitySelectionDialogFragment
 import dev.jdtech.jellyfin.presentation.player.SpeedSelectionDialogFragment
 import dev.jdtech.jellyfin.presentation.player.StyledSubtitleView
@@ -61,6 +62,9 @@ class PlayerActivity : BasePlayerActivity() {
     @Inject lateinit var appPreferences: AppPreferences
 
     lateinit var binding: ActivityPlayerBinding
+    private val playbackDisplay by lazy { PlaybackDisplay(this, ::changePlaybackDisplay) }
+    private var externalPlayerView: PlayerView? = null
+    private var phoneControllerTimeout = 0
     private var subtitleStyleListener: Player.Listener? = null
     private var playerGestureHelper: PlayerGestureHelper? = null
     override val viewModel: PlayerViewModel by viewModels()
@@ -93,11 +97,13 @@ class PlayerActivity : BasePlayerActivity() {
         }
     }
 
-    private fun configureSubtitleStyle() {
+    private fun configureSubtitleStyle(target: PlayerView) {
         val player = viewModel.player as? ExoPlayer ?: return
+        subtitleStyleListener?.let(player::removeListener)
+        subtitleStyleListener = null
         val style = appPreferences.getSubtitleStyle() ?: return
-        val nativeView = binding.playerView.subtitleView ?: return
-        val styledView = binding.playerView.findViewById<StyledSubtitleView>(R.id.styled_subtitles)
+        val nativeView = target.subtitleView ?: return
+        val styledView = target.findViewById<StyledSubtitleView>(R.id.styled_subtitles)
         StyledSubtitleView.applyFallbackStyle(nativeView, style)
         val listener =
             object : Player.Listener {
@@ -133,7 +139,8 @@ class PlayerActivity : BasePlayerActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         binding.playerView.player = viewModel.player
-        configureSubtitleStyle()
+        phoneControllerTimeout = binding.playerView.controllerShowTimeoutMs
+        configureSubtitleStyle(binding.playerView)
         binding.playerView.setControllerVisibilityListener(
             PlayerView.ControllerVisibilityListener { visibility ->
                 if (visibility == View.GONE) {
@@ -267,11 +274,7 @@ class PlayerActivity : BasePlayerActivity() {
                                     )
                                 }
 
-                                if (appPreferences.getValue(appPreferences.playerPipGesture)) {
-                                    try {
-                                        setPictureInPictureParams(pipParams(event.isPlaying))
-                                    } catch (_: IllegalArgumentException) {}
-                                }
+                                updateAutoPip(event.isPlaying)
                             }
                         }
                     }
@@ -324,22 +327,8 @@ class PlayerActivity : BasePlayerActivity() {
                 .show(supportFragmentManager, "trackselectiondialog")
         }
 
-        val exoPlayerControlView = findViewById<FrameLayout>(R.id.player_controls)
-        val lockedLayout = findViewById<FrameLayout>(R.id.locked_player_view)
-
-        lockButton.setOnClickListener {
-            exoPlayerControlView.visibility = View.GONE
-            lockedLayout.visibility = View.VISIBLE
-            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LOCKED
-            isControlsLocked = true
-        }
-
-        unlockButton.setOnClickListener {
-            exoPlayerControlView.visibility = View.VISIBLE
-            lockedLayout.visibility = View.GONE
-            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-            isControlsLocked = false
-        }
+        lockButton.setOnClickListener { setControlsLocked(true) }
+        unlockButton.setOnClickListener { setControlsLocked(false) }
 
         subtitleButton.setOnClickListener {
             TrackSelectionDialogFragment(C.TRACK_TYPE_TEXT, viewModel)
@@ -376,6 +365,79 @@ class PlayerActivity : BasePlayerActivity() {
         hideSystemUI()
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (!isInPictureInPictureMode) playbackDisplay.start()
+    }
+
+    override fun onStop() {
+        playbackDisplay.stop()
+        super.onStop()
+    }
+
+    private fun changePlaybackDisplay(external: PlayerView?, displayName: String) {
+        val phone = binding.playerView
+        val player = viewModel.player
+        val previous = externalPlayerView ?: phone
+        val target = external ?: phone
+        val isRemote = external != null
+        externalPlayerView = external
+
+        val phoneVideo = phone.findViewById<View>(androidx.media3.ui.R.id.exo_content_frame)
+        if (!isRemote) phoneVideo.isVisible = true
+        PlayerView.switchTargetView(player, previous, target)
+        configureSubtitleStyle(target)
+        if (isRemote) {
+            phoneVideo.isVisible = false
+            phone.findViewById<View>(R.id.styled_subtitles).isVisible = false
+        }
+
+        if (playerGestureHelper?.isZoomEnabled == true) {
+            (player as? MPVPlayer)?.updateZoomMode(!isRemote)
+        }
+
+        val controller = phone.findViewById<PlayerControlView>(R.id.exo_controller)
+        phone.setBackgroundColor(if (isRemote) getColor(R.color.studio_player_ink) else Color.BLACK)
+        phone.controllerShowTimeoutMs = if (isRemote) 0 else phoneControllerTimeout
+        if (isRemote) {
+            if (isControlsLocked) setControlsLocked(false)
+            // The phone keeps its transport controls while the presentation owns the video surface.
+            controller.player = player
+        }
+        phone.showController()
+        phone.findViewById<TextView>(R.id.playback_display_name).apply {
+            text = if (isRemote) getString(R.string.player_external_display, displayName) else ""
+            isVisible = isRemote
+        }
+        phone.findViewById<View>(R.id.btn_lockview).isVisible = !isRemote
+        phone.findViewById<View>(R.id.space_lock).isVisible = !isRemote
+        phone.findViewById<View>(R.id.btn_pip).isVisible = !isRemote && isPipSupported
+        phone.findViewById<View>(R.id.space_pip).isVisible = !isRemote && isPipSupported
+
+        updateAutoPip(player.isPlaying)
+    }
+
+    private fun updateAutoPip(isPlaying: Boolean) {
+        if (
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                isPipSupported &&
+                appPreferences.getValue(appPreferences.playerPipGesture)
+        ) {
+            try {
+                setPictureInPictureParams(pipParams(isPlaying && externalPlayerView == null))
+            } catch (_: IllegalArgumentException) {}
+        }
+    }
+
+    private fun setControlsLocked(locked: Boolean) {
+        binding.playerView.findViewById<View>(R.id.player_controls).isVisible = !locked
+        binding.playerView.findViewById<View>(R.id.locked_player_view).isVisible = locked
+        requestedOrientation =
+            if (locked) ActivityInfo.SCREEN_ORIENTATION_LOCKED
+            else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        isControlsLocked = locked
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -404,6 +466,7 @@ class PlayerActivity : BasePlayerActivity() {
     }
 
     private fun finishPlayback() {
+        playbackDisplay.stop()
         try {
             viewModel.player.clearVideoSurfaceView(
                 binding.playerView.videoSurfaceView as SurfaceView,
@@ -418,18 +481,25 @@ class PlayerActivity : BasePlayerActivity() {
     private fun pipParams(
         enableAutoEnter: Boolean = viewModel.player.isPlaying,
     ): PictureInPictureParams {
-        val displayAspectRatio = Rational(binding.playerView.width, binding.playerView.height)
+        val builder = PictureInPictureParams.Builder()
+        val width = binding.playerView.width
+        val height = binding.playerView.height
+        val size = viewModel.player.videoSize
+        val hasVideoBounds = size.width > 0 && size.height > 0 && width > 0 && height > 0
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            builder.setAutoEnterEnabled(enableAutoEnter && hasVideoBounds)
+        }
+        if (!hasVideoBounds) return builder.build()
 
+        val displayAspectRatio = Rational(width, height)
         val aspectRatio =
-            binding.playerView.player?.videoSize?.let {
-                Rational(
-                    it.width.coerceAtMost((it.height * 2.39f).toInt()),
-                    it.height.coerceAtMost((it.width * 2.39f).toInt()),
-                )
-            }
+            Rational(
+                size.width.coerceAtMost((size.height * 2.39f).toInt()),
+                size.height.coerceAtMost((size.width * 2.39f).toInt()),
+            )
 
         val sourceRectHint =
-            if (displayAspectRatio < aspectRatio!!) {
+            if (displayAspectRatio < aspectRatio) {
                 val space =
                     ((binding.playerView.height -
                             (binding.playerView.width.toFloat() / aspectRatio.toFloat())) / 2)
@@ -453,20 +523,11 @@ class PlayerActivity : BasePlayerActivity() {
                 )
             }
 
-        val builder =
-            PictureInPictureParams.Builder()
-                .setAspectRatio(aspectRatio)
-                .setSourceRectHint(sourceRectHint)
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            builder.setAutoEnterEnabled(enableAutoEnter)
-        }
-
-        return builder.build()
+        return builder.setAspectRatio(aspectRatio).setSourceRectHint(sourceRectHint).build()
     }
 
     private fun pictureInPicture() {
-        if (!isPipSupported) {
+        if (!isPipSupported || externalPlayerView != null) {
             return
         }
 
@@ -483,6 +544,7 @@ class PlayerActivity : BasePlayerActivity() {
         viewModel.isInPictureInPictureMode = isInPictureInPictureMode
         when (isInPictureInPictureMode) {
             true -> {
+                playbackDisplay.stop()
                 binding.playerView.useController = false
                 skipSegmentButton.isVisible = false
 
@@ -499,6 +561,8 @@ class PlayerActivity : BasePlayerActivity() {
             false -> {
                 binding.playerView.useController = true
                 playerGestureHelper?.updateZoomMode(wasZoom)
+                if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+                    playbackDisplay.start()
 
                 // Override auto brightness
                 if (
