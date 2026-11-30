@@ -1304,3 +1304,12 @@ select {
   font-weight: 650;
   line-height: 1.4;
 }
+
+.player[data-idle],
+.player[data-idle] * {
+  cursor: none;
+}
+.player-volume {
+  width: clamp(75px, 8vw, 160px);
+  accent-color: var(--lime);
+}

@@ -428,14 +428,14 @@ constructor(
         val position = player.currentPosition
         val duration = player.duration
         GlobalScope.launch {
-            delay(200L)
             try {
-                if (mediaId != null && duration != C.TIME_UNSET) {
+                if (mediaId != null) {
                     Timber.d("Sending playback stop")
                     repository.postPlaybackStop(
                         UUID.fromString(mediaId),
                         position.times(10000),
-                        position.div(duration.toFloat()).times(100).toInt(),
+                        if (duration > 0) position.div(duration.toFloat()).times(100).toInt()
+                        else 0,
                         session,
                     )
                 }

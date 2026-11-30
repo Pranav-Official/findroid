@@ -70,6 +70,9 @@ export function Player({
   const [duration, setDuration] = useState(seconds(item.RunTimeTicks));
   const [paused, setPaused] = useState(false);
   const [muted, setMuted] = useState(false);
+  const [volume, setVolume] = useState(1);
+  const saveOnExit = useRef<() => Promise<unknown>>(async () => {});
+  const exiting = useRef(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [options, setOptions] = useState<Option>();
@@ -94,9 +97,12 @@ export function Player({
     let selected: Stream | undefined;
     let started = false;
     let failedOnce = false;
+    let reports: Promise<unknown> = Promise.resolve();
+    let stopped = false;
     const report = (phase: string) => {
-      if (!selected) return;
-      void call('report', {
+      if (!selected || stopped) return reports;
+      if (phase === 'stop') stopped = true;
+      const payload = {
         id: item.Id,
         phase,
         position: position.current,
@@ -105,7 +111,13 @@ export function Player({
         playSession: selected.session ?? null,
         method: selected.method,
         offline: !!offline,
-      }).catch(() => {});
+      };
+      reports = reports.catch(() => {}).then(() => call('report', payload));
+      return reports.catch(() => {});
+    };
+    saveOnExit.current = () => {
+      if (ready.current && !el.error && !el.seeking && !failedOnce) position.current = el.currentTime;
+      return report('stop');
     };
     const failed = () => {
       if (cancelled || failedOnce) return;
@@ -299,6 +311,13 @@ export function Player({
     if (ready.current) el.currentTime = target;
     setMediaTime(target);
   }
+  async function exitPlayer() {
+    if (exiting.current) return;
+    exiting.current = true;
+    video.current?.pause();
+    await saveOnExit.current();
+    close();
+  }
   function toggle() {
     const el = video.current;
     if (!el) return;
@@ -346,6 +365,7 @@ export function Player({
       ref={player}
       tabIndex={-1}
       data-focus-scope="active"
+      data-idle={!shown || undefined}
       onMouseMove={wake}
       onKeyDown={(e) => {
         wake();
@@ -353,16 +373,21 @@ export function Player({
           e.preventDefault();
           e.stopPropagation();
           if (options) dismiss();
-          else close();
+          else void exitPlayer();
+        } else if (!options && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+          e.preventDefault();
+          e.stopPropagation();
+          seek(position.current + (e.key === 'ArrowRight' ? 10 : -10));
         } else if (!shown && e.key.startsWith('Arrow')) {
           e.preventDefault();
           requestAnimationFrame(() => focusTarget('player-toggle'));
-        } else if (['k', 'mediaplaypause'].includes(e.key.toLowerCase())) {
+        } else if ([' ', 'k', 'mediaplaypause'].includes(e.key.toLowerCase())) {
           e.preventDefault();
-          toggle();
+          e.stopPropagation();
+          if (!e.repeat) toggle();
         } else if (e.key === 'MediaStop') {
           e.preventDefault();
-          close();
+          void exitPlayer();
         } else if (e.key === 'MediaTrackNext' && playing.next) {
           e.preventDefault();
           next(playing.next);
@@ -397,7 +422,7 @@ export function Player({
       {shown && (
         <>
           <div className="player-top">
-            <button className="icon-button" aria-label="Back to browsing" onClick={close}>
+            <button className="icon-button" aria-label="Back to browsing" onClick={() => void exitPlayer()}>
               <ArrowLeft />
             </button>
             <div className="player-heading">
@@ -481,6 +506,29 @@ export function Player({
               >
                 {muted ? <VolumeX /> : <Volume2 />}
               </button>
+              <input
+                className="player-volume"
+                aria-label="Volume"
+                type="range"
+                min={0}
+                max={1}
+                step={0.01}
+                value={muted ? 0 : volume}
+                onChange={(event) => {
+                  const level = Number(event.target.value);
+                  setVolume(level);
+                  setMuted(level === 0);
+                  if (video.current) {
+                    video.current.volume = level;
+                    video.current.muted = level === 0;
+                  }
+                }}
+                onKeyDown={(event) => {
+                  if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
+                    event.stopPropagation();
+                  }
+                }}
+              />
               <span className="tail" />
               {!offline && (
                 <button className="quiet" data-focus-id="player-quality" onClick={() => choose('Quality')}>
