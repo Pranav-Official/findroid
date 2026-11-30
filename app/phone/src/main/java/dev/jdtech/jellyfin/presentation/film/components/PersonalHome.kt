@@ -3,13 +3,16 @@ package dev.jdtech.jellyfin.presentation.film.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -25,82 +28,130 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil3.compose.AsyncImage
 import dev.jdtech.jellyfin.R
 import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.film.R as FilmR
 import dev.jdtech.jellyfin.film.presentation.home.HomeRow
 import dev.jdtech.jellyfin.models.FindroidEpisode
 import dev.jdtech.jellyfin.models.FindroidItem
+import dev.jdtech.jellyfin.models.FindroidMovie
+import dev.jdtech.jellyfin.models.FindroidShow
 import dev.jdtech.jellyfin.models.HomeSection
 import dev.jdtech.jellyfin.models.UiText
-import dev.jdtech.jellyfin.presentation.theme.spacings
+import dev.jdtech.jellyfin.presentation.theme.ProjectorCoral
+import dev.jdtech.jellyfin.presentation.theme.ProjectorInk
+import dev.jdtech.jellyfin.presentation.theme.ProjectorIvory
+import dev.jdtech.jellyfin.presentation.theme.ProjectorLime
 import java.util.UUID
 
 @Composable
-internal fun ResumeCard(item: FindroidItem, modifier: Modifier = Modifier, onResume: () -> Unit) {
-    Box(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .clip(MaterialTheme.shapes.large)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                .heightIn(min = 212.dp),
-    ) {
-        AsyncImage(
-            model = item.images.backdrop ?: item.images.showBackdrop ?: item.images.primary,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.matchParentSize(),
-        )
+internal fun HomeFeature(
+    item: FindroidItem,
+    onDetails: () -> Unit,
+    modifier: Modifier = Modifier,
+    onResume: (() -> Unit)? = null,
+) {
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val heroHeight = if (maxWidth > 600.dp) 382.dp else 288.dp
         Box(
-            Modifier.matchParentSize()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f)),
-                    ),
-                ),
-        )
-        Column(
-            Modifier.align(Alignment.BottomStart)
-                .fillMaxWidth()
-                .padding(MaterialTheme.spacings.default),
-            verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacings.small),
+            modifier =
+                Modifier.fillMaxWidth()
+                    .clip(MaterialTheme.shapes.large)
+                    .background(ProjectorInk)
+                    .heightIn(min = heroHeight),
         ) {
-            if (item is FindroidEpisode) {
-                Text(
-                    item.seriesName,
-                    color = Color.White,
-                    style = MaterialTheme.typography.labelLarge,
-                )
-            }
-            Text(
-                item.name,
-                color = Color.White,
-                style = MaterialTheme.typography.headlineSmall,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
+            StudioArtwork(
+                item.images.backdrop ?: item.images.showBackdrop ?: item.images.primary,
+                modifier = Modifier.matchParentSize(),
             )
-            if (item.runtimeTicks > 0) {
-                LinearProgressIndicator(
-                    progress = {
-                        (item.playbackPositionTicks.toFloat() / item.runtimeTicks).coerceIn(0f, 1f)
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            Button(onClick = onResume) {
-                Icon(painterResource(CoreR.drawable.ic_play), contentDescription = null)
+            Box(
+                Modifier.matchParentSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0f to ProjectorInk.copy(alpha = 0.04f),
+                            0.42f to ProjectorInk.copy(alpha = 0.20f),
+                            0.78f to ProjectorInk.copy(alpha = 0.86f),
+                            1f to ProjectorInk,
+                        ),
+                    ),
+            )
+            Column(
+                modifier =
+                    Modifier.align(Alignment.BottomStart)
+                        .widthIn(max = 480.dp)
+                        .padding(horizontal = 20.dp, vertical = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 Text(
-                    stringResource(R.string.resume_playback),
-                    Modifier.padding(start = MaterialTheme.spacings.small),
+                    item.name,
+                    color = ProjectorIvory,
+                    style = MaterialTheme.typography.displaySmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
+                val context =
+                    when (item) {
+                        is FindroidEpisode -> item.seriesName
+                        is FindroidMovie -> item.genres.take(2).joinToString(" · ")
+                        is FindroidShow -> item.genres.take(2).joinToString(" · ")
+                        else -> ""
+                    }
+                if (context.isNotBlank()) {
+                    Text(
+                        context,
+                        color = ProjectorCoral,
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (onResume != null && item.runtimeTicks > 0) {
+                    LinearProgressIndicator(
+                        progress = {
+                            (item.playbackPositionTicks.toFloat() / item.runtimeTicks).coerceIn(
+                                0f,
+                                1f,
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        color = ProjectorLime,
+                        trackColor = ProjectorIvory.copy(alpha = 0.24f),
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = onResume ?: onDetails,
+                        shape = MaterialTheme.shapes.medium,
+                        colors =
+                            ButtonDefaults.buttonColors(
+                                containerColor = ProjectorLime,
+                                contentColor = ProjectorInk,
+                            ),
+                    ) {
+                        if (onResume != null) {
+                            Icon(painterResource(CoreR.drawable.ic_play), contentDescription = null)
+                        }
+                        Text(
+                            stringResource(
+                                if (onResume == null) R.string.studio_details
+                                else R.string.resume_playback,
+                            ),
+                            Modifier.padding(start = if (onResume == null) 0.dp else 8.dp),
+                        )
+                    }
+                    if (onResume != null) {
+                        TextButton(
+                            onClick = onDetails,
+                            colors = ButtonDefaults.textButtonColors(contentColor = ProjectorIvory),
+                        ) {
+                            Text(stringResource(R.string.studio_details))
+                        }
+                    }
+                }
             }
         }
     }

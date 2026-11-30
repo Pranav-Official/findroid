@@ -133,7 +133,7 @@ private fun ShowScreenLayout(state: ShowState, onAction: (ShowAction) -> Unit) {
                                 text = show.name,
                                 overflow = TextOverflow.Ellipsis,
                                 maxLines = 3,
-                                style = MaterialTheme.typography.headlineMedium,
+                                style = MaterialTheme.typography.headlineLarge,
                             )
                             show.originalTitle?.let { originalTitle ->
                                 if (originalTitle != show.name) {

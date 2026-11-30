@@ -1,5 +1,6 @@
 package dev.jdtech.jellyfin.presentation.setup.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Column
@@ -8,10 +9,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -37,10 +38,14 @@ fun ServerItem(
 ) {
     val haptics = LocalHapticFeedback.current
 
-    OutlinedCard(
+    Card(
+        shape = MaterialTheme.shapes.large,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        colors =
+            CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
         modifier =
             modifier
-                .clip(CardDefaults.outlinedShape)
+                .clip(MaterialTheme.shapes.large)
                 .combinedClickable(
                     onClick = onClick,
                     onLongClick = {
@@ -54,15 +59,17 @@ fun ServerItem(
                 painter = painterResource(CoreR.drawable.ic_server),
                 contentDescription = null,
                 modifier = Modifier.align(Alignment.CenterVertically),
+                tint = MaterialTheme.colorScheme.primary,
             )
             Spacer(modifier = Modifier.width(24.dp))
             Column {
-                Text(text = name, style = MaterialTheme.typography.titleMedium)
+                Text(text = name, style = MaterialTheme.typography.titleLarge)
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = address,
                     style = MaterialTheme.typography.bodyMedium,
                     overflow = TextOverflow.Ellipsis,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }

@@ -1,28 +1,29 @@
 package dev.jdtech.jellyfin
 
+import android.app.Activity
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.SearchBarState
 import androidx.compose.material3.SearchBarValue
-import androidx.compose.material3.Text
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
-import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
-import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldDefaults
-import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
-import androidx.compose.material3.adaptive.navigationsuite.rememberNavigationSuiteScaffoldState
 import androidx.compose.material3.rememberSearchBarState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.dropUnlessResumed
@@ -48,6 +49,7 @@ import dev.jdtech.jellyfin.models.FindroidSeason
 import dev.jdtech.jellyfin.models.FindroidShow
 import dev.jdtech.jellyfin.navigation.navigateOrReuse
 import dev.jdtech.jellyfin.navigation.resumedAction
+import dev.jdtech.jellyfin.presentation.components.StudioNavigation
 import dev.jdtech.jellyfin.presentation.film.CollectionScreen
 import dev.jdtech.jellyfin.presentation.film.DownloadsScreen
 import dev.jdtech.jellyfin.presentation.film.EpisodeScreen
@@ -90,7 +92,7 @@ val homeTab =
 
 val mediaTab =
     TabBarItem(
-        title = CoreR.string.title_media,
+        title = R.string.studio_library,
         icon = CoreR.drawable.ic_library,
         route = MediaRoute,
     )
@@ -229,29 +231,21 @@ private fun MainNavigation(
         }
     }
 
-    val navigationSuiteScaffoldState = rememberNavigationSuiteScaffoldState()
+    val rail =
+        currentWindowAdaptiveInfo()
+            .windowSizeClass
+            .isWidthAtLeastBreakpoint(
+                WindowSizeClass.WIDTH_DP_EXPANDED_LOWER_BOUND,
+            )
 
-    LaunchedEffect(showBottomBar) {
-        if (showBottomBar) {
-            navigationSuiteScaffoldState.show()
-        } else {
-            navigationSuiteScaffoldState.hide()
-        }
+    val view = LocalView.current
+    DisposableEffect(view, showBottomBar, rail) {
+        val activity = view.context as? Activity
+        val controller = activity?.let { WindowCompat.getInsetsController(it.window, view) }
+        val wasLight = controller?.isAppearanceLightNavigationBars
+        if (showBottomBar && !rail) controller?.isAppearanceLightNavigationBars = false
+        onDispose { if (wasLight != null) controller.isAppearanceLightNavigationBars = wasLight }
     }
-
-    val windowAdaptiveInfo = currentWindowAdaptiveInfo()
-    val customNavSuiteType =
-        with(windowAdaptiveInfo) {
-            if (
-                windowSizeClass.isWidthAtLeastBreakpoint(
-                    WindowSizeClass.WIDTH_DP_EXPANDED_LOWER_BOUND,
-                )
-            ) {
-                NavigationSuiteType.NavigationRail
-            } else {
-                NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(this)
-            }
-        }
 
     val entryProvider = entryProvider {
         mainEntries(
@@ -266,32 +260,7 @@ private fun MainNavigation(
         )
     }
 
-    NavigationSuiteScaffold(
-        navigationSuiteItems = {
-            navigationItems.forEach { item ->
-                item(
-                    selected = topLevelRoute == item.route,
-                    onClick = {
-                        if (item.route == MediaRoute && topLevelRoute == MediaRoute) {
-                            scope.launch { searchBarState.animateToExpanded() }
-                        }
-
-                        navigator.navigate(item.route)
-                    },
-                    icon = {
-                        Icon(
-                            painter = painterResource(item.icon),
-                            contentDescription = stringResource(item.title),
-                        )
-                    },
-                    enabled = item.enabled,
-                    label = { Text(text = stringResource(item.title)) },
-                )
-            }
-        },
-        layoutType = customNavSuiteType,
-        state = navigationSuiteScaffoldState,
-    ) {
+    val display: @Composable () -> Unit = {
         NavDisplay(
             entries = navigationState.toDecoratedEntries(entryDecorators, entryProvider),
             onBack = { navigator.goBack() },
@@ -299,6 +268,27 @@ private fun MainNavigation(
             popTransitionSpec = { GLOBAL_TRANSITION_SPEC },
             predictivePopTransitionSpec = { _ -> GLOBAL_TRANSITION_SPEC },
         )
+    }
+    val navigation: @Composable () -> Unit = {
+        if (showBottomBar) {
+            StudioNavigation(navigationItems, topLevelRoute, rail) { item ->
+                if (item.route == MediaRoute && topLevelRoute == MediaRoute) {
+                    scope.launch { searchBarState.animateToExpanded() }
+                }
+                navigator.navigate(item.route)
+            }
+        }
+    }
+    if (rail) {
+        Row(Modifier.fillMaxSize()) {
+            navigation()
+            Box(Modifier.weight(1f)) { display() }
+        }
+    } else {
+        Column(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f)) { display() }
+            navigation()
+        }
     }
 }
 
@@ -444,6 +434,7 @@ private fun EntryProviderScope<NavKey>.mainEntries(
                     )
                 },
             onSearchClick = dropUnlessResumed { onSearchClick() },
+            onBrowseClick = dropUnlessResumed { navigator.navigate(MediaRoute) },
             onSettingsClick =
                 dropUnlessResumed {
                     navigator.navigate(SettingsRoute(indexes = listOf(CoreR.string.title_settings)))

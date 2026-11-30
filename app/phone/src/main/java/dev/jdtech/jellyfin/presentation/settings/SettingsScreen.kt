@@ -152,7 +152,9 @@ private fun SettingsScreenLayout(
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(title)) },
+                title = {
+                    Text(stringResource(title), style = MaterialTheme.typography.headlineMedium)
+                },
                 navigationIcon = {
                     IconButton(onClick = { onAction(SettingsAction.OnBackClick) }) {
                         Icon(

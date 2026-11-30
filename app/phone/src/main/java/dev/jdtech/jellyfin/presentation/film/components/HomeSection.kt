@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -26,13 +27,14 @@ fun HomeSection(
     itemsPadding: PaddingValues,
     onAction: (HomeAction) -> Unit,
     modifier: Modifier = Modifier,
+    direction: Direction = Direction.HORIZONTAL,
 ) {
     Column(modifier = modifier) {
-        Box(modifier = Modifier.fillMaxWidth().height(42.dp).padding(itemsPadding)) {
+        Box(modifier = Modifier.fillMaxWidth().heightIn(min = 36.dp).padding(itemsPadding)) {
             Text(
                 text = section.name.asString(),
                 modifier = Modifier.align(Alignment.CenterStart),
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.headlineSmall,
             )
         }
         Spacer(modifier = Modifier.height(MaterialTheme.spacings.extraSmall))
@@ -43,7 +45,7 @@ fun HomeSection(
             items(section.items, key = { it.id }) { item ->
                 ItemCard(
                     item = item,
-                    direction = Direction.HORIZONTAL,
+                    direction = direction,
                     onClick = { onAction(HomeAction.OnItemClick(item)) },
                 )
             }

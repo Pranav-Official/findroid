@@ -1,7 +1,8 @@
 package dev.jdtech.jellyfin.presentation.film.components
 
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.res.stringResource
@@ -18,7 +19,10 @@ internal fun WatchLaterButton(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     if (state.profile == null) return
-    TextButton(onClick = { viewModel.toggleWatchLater(itemId) }) {
+    OutlinedButton(
+        onClick = { viewModel.toggleWatchLater(itemId) },
+        shape = MaterialTheme.shapes.medium,
+    ) {
         Text(
             stringResource(
                 if (itemId in state.watchLater) R.string.watch_later_remove

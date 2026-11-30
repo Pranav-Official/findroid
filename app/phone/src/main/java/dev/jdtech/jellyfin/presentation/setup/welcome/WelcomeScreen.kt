@@ -1,12 +1,16 @@
 package dev.jdtech.jellyfin.presentation.setup.welcome
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -17,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -26,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.presentation.setup.components.RootLayout
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
+import dev.jdtech.jellyfin.presentation.theme.ProjectorLime
 import dev.jdtech.jellyfin.setup.R as SetupR
 import dev.jdtech.jellyfin.setup.presentation.welcome.WelcomeAction
 
@@ -52,15 +58,26 @@ private fun WelcomeScreenLayout(onAction: (WelcomeAction) -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.align(Alignment.Center).verticalScroll(rememberScrollState()),
         ) {
-            Image(
-                painter = painterResource(id = CoreR.drawable.ic_banner),
-                contentDescription = null,
-                modifier = Modifier.width(250.dp),
-            )
+            Box(
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .widthIn(max = 440.dp)
+                        .aspectRatio(2.1f)
+                        .clip(MaterialTheme.shapes.large)
+                        .background(ProjectorLime),
+                contentAlignment = Alignment.Center,
+            ) {
+                Image(
+                    painter = painterResource(CoreR.drawable.ic_logo),
+                    contentDescription = null,
+                    modifier = Modifier.size(70.dp),
+                )
+            }
             Spacer(modifier = Modifier.height(32.dp))
             Text(
                 text = stringResource(SetupR.string.welcome),
-                style = MaterialTheme.typography.headlineSmall,
+                style = MaterialTheme.typography.headlineLarge,
+                textAlign = TextAlign.Center,
             )
             Spacer(modifier = Modifier.height(16.dp))
             Text(
@@ -70,18 +87,20 @@ private fun WelcomeScreenLayout(onAction: (WelcomeAction) -> Unit) {
             )
             Spacer(modifier = Modifier.height(32.dp))
             Column(modifier = Modifier.widthIn(max = 480.dp)) {
-                OutlinedButton(
-                    onClick = { onAction(WelcomeAction.OnLearnMoreClick) },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(text = stringResource(SetupR.string.welcome_btn_learn_more))
-                }
-                Spacer(modifier = Modifier.height(4.dp))
                 Button(
                     onClick = { onAction(WelcomeAction.OnContinueClick) },
                     modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.medium,
                 ) {
                     Text(text = stringResource(SetupR.string.welcome_btn_continue))
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = { onAction(WelcomeAction.OnLearnMoreClick) },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.medium,
+                ) {
+                    Text(text = stringResource(SetupR.string.welcome_btn_learn_more))
                 }
             }
         }

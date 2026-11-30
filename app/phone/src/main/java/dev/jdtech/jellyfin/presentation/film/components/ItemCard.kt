@@ -40,8 +40,8 @@ fun ItemCard(
 ) {
     val width =
         when (direction) {
-            Direction.HORIZONTAL -> 260
-            Direction.VERTICAL -> 150
+            Direction.HORIZONTAL -> 226
+            Direction.VERTICAL -> 132
         }
     Column(
         modifier =
@@ -94,7 +94,7 @@ fun ItemCard(
             }
         Text(
             text = title,
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.titleSmall,
             maxLines = if (subtitle == null) 2 else 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -102,7 +102,7 @@ fun ItemCard(
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.8f),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

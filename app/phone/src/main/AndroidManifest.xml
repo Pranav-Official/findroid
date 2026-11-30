@@ -34,7 +34,7 @@
             android:launchMode="singleTask"
             android:supportsPictureInPicture="true"
             android:autoRemoveFromRecents="true"
-            android:theme="@style/Theme.Findroid.Player" />
+            android:theme="@style/Theme.Findroid.StudioPlayer" />
 
         <activity
             android:name=".MainActivity"

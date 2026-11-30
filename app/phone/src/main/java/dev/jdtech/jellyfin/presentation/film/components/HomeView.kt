@@ -1,12 +1,13 @@
 package dev.jdtech.jellyfin.presentation.film.components
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -20,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import dev.jdtech.jellyfin.R
 import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.film.R as FilmR
 import dev.jdtech.jellyfin.film.presentation.home.HomeAction
@@ -36,11 +38,14 @@ fun HomeView(
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier) {
-        Box(modifier = Modifier.fillMaxWidth().height(42.dp).padding(itemsPadding)) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(itemsPadding),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(
                 text = stringResource(FilmR.string.latest_library, view.view.name),
-                modifier = Modifier.align(Alignment.CenterStart),
-                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.headlineSmall,
             )
             IconButton(
                 onClick = {
@@ -55,11 +60,11 @@ fun HomeView(
                         ),
                     )
                 },
-                modifier = Modifier.align(Alignment.CenterEnd),
             ) {
                 Icon(
                     painter = painterResource(CoreR.drawable.ic_arrow_right),
-                    contentDescription = null,
+                    contentDescription =
+                        stringResource(R.string.studio_open_library, view.view.name),
                 )
             }
         }

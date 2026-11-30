@@ -9,26 +9,24 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.LocalMinimumInteractiveComponentSize
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.window.core.layout.WindowSizeClass
+import dev.jdtech.jellyfin.R
 import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.core.presentation.downloader.DownloaderState
 import dev.jdtech.jellyfin.core.presentation.dummy.dummyEpisode
@@ -55,7 +53,6 @@ fun ItemButtonsBar(
     showWatchLater: Boolean = false,
 ) {
     val context = LocalContext.current
-    val windowSizeClass = currentWindowAdaptiveInfo().windowSizeClass
 
     val trailerUri =
         when (item) {
@@ -75,168 +72,157 @@ fun ItemButtonsBar(
     var selectedStorageIndex by remember { mutableIntStateOf(0) }
     var storageLocations = remember { context.getExternalFilesDirs(null) }
 
-    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
-        Column(
-            modifier = modifier,
-            verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacings.small),
-        ) {
-            if (
-                !windowSizeClass.isWidthAtLeastBreakpoint(
-                    WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND,
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PlayButton(
+                item = item,
+                onClick = { onPlayClick(false) },
+                modifier = Modifier.weight(1f),
+                enabled = item.canPlay && canPlay,
+            )
+            if (item.playbackPositionTicks > 0) {
+                TitleAction(
+                    icon = CoreR.drawable.ic_rotate_ccw,
+                    label = stringResource(R.string.studio_restart_playback),
+                    enabled = item.canPlay && canPlay,
+                    onClick = { onPlayClick(true) },
                 )
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacings.small)) {
-                    PlayButton(
-                        item = item,
-                        onClick = { onPlayClick(false) },
-                        modifier = Modifier.weight(weight = 1f, fill = true),
-                        enabled = item.canPlay && canPlay,
-                    )
-                    if (item.playbackPositionTicks.div(600000000) > 0) {
-                        FilledTonalIconButton(onClick = { onPlayClick(true) }) {
-                            Icon(
-                                painter = painterResource(CoreR.drawable.ic_rotate_ccw),
-                                contentDescription = null,
-                            )
-                        }
-                    }
-                }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacings.small)) {
-                if (
-                    windowSizeClass.isWidthAtLeastBreakpoint(
-                        WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND,
-                    )
-                ) {
-                    PlayButton(
-                        item = item,
-                        onClick = { onPlayClick(false) },
-                        enabled = item.canPlay && canPlay,
-                    )
-                    if (item.playbackPositionTicks.div(600000000) > 0) {
-                        FilledTonalIconButton(onClick = { onPlayClick(true) }) {
-                            Icon(
-                                painter = painterResource(CoreR.drawable.ic_rotate_ccw),
-                                contentDescription = null,
-                            )
-                        }
-                    }
-                }
-                trailerUri?.let { uri ->
-                    FilledTonalIconButton(onClick = { onTrailerClick(uri) }) {
-                        Icon(
-                            painter = painterResource(CoreR.drawable.ic_film),
-                            contentDescription = null,
-                        )
-                    }
-                }
-                FilledTonalIconButton(onClick = onMarkAsPlayedClick) {
-                    Icon(
-                        painter = painterResource(CoreR.drawable.ic_check),
-                        contentDescription = null,
-                        tint = if (item.played) Color.Red else LocalContentColor.current,
-                    )
-                }
-                FilledTonalIconButton(onClick = onMarkAsFavoriteClick) {
-                    when (item.favorite) {
-                        true -> {
-                            Icon(
-                                painter = painterResource(CoreR.drawable.ic_heart_filled),
-                                contentDescription = null,
-                                tint = Color.Red,
-                            )
-                        }
-                        false -> {
-                            Icon(
-                                painter = painterResource(CoreR.drawable.ic_heart),
-                                contentDescription = null,
-                            )
-                        }
-                    }
-                }
-                if (downloaderState != null && !downloaderState.isDownloading) {
-                    if (item.isDownloaded()) {
-                        FilledTonalIconButton(onClick = { deleteDownloadDialogOpen = true }) {
-                            Icon(
-                                painter = painterResource(CoreR.drawable.ic_trash),
-                                contentDescription = null,
-                            )
-                        }
-                    } else if (item.canDownload) {
-                        FilledTonalIconButton(
-                            onClick = {
-                                storageLocations = context.getExternalFilesDirs(null)
-                                if (storageLocations.size > 1) {
-                                    storageSelectionDialogOpen = true
-                                } else {
-                                    selectedStorageIndex = 0
-                                    onDownloadClick(selectedStorageIndex)
-                                }
-                            },
-                        ) {
-                            Icon(
-                                painter = painterResource(CoreR.drawable.ic_download),
-                                contentDescription = null,
-                            )
-                        }
-                    }
-                }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TitleAction(
+                icon =
+                    if (item.favorite) CoreR.drawable.ic_heart_filled else CoreR.drawable.ic_heart,
+                label =
+                    stringResource(
+                        if (item.favorite) CoreR.string.remove_from_favorites
+                        else CoreR.string.add_to_favorites,
+                    ),
+                selected = item.favorite,
+                onClick = onMarkAsFavoriteClick,
+            )
+            TitleAction(
+                icon = CoreR.drawable.ic_check,
+                label =
+                    stringResource(
+                        if (item.played) CoreR.string.unmark_as_played
+                        else CoreR.string.mark_as_played,
+                    ),
+                selected = item.played,
+                onClick = onMarkAsPlayedClick,
+            )
+            trailerUri?.let { uri ->
+                TitleAction(
+                    CoreR.drawable.ic_film,
+                    stringResource(CoreR.string.watch_trailer),
+                    onClick = { onTrailerClick(uri) },
+                )
             }
-            if (showWatchLater) WatchLaterButton(item.id)
-            if (downloaderState != null) {
-                AnimatedVisibility(downloaderState.isDownloading) {
-                    Column {
-                        DownloaderCard(
-                            state = downloaderState,
-                            onCancelClick = { cancelDownloadDialogOpen = true },
-                            onRetryClick = { onDownloadClick(selectedStorageIndex) },
-                        )
-                        Spacer(Modifier.height(MaterialTheme.spacings.small))
-                    }
+            if (downloaderState != null && !downloaderState.isDownloading) {
+                if (item.isDownloaded()) {
+                    TitleAction(
+                        CoreR.drawable.ic_trash,
+                        stringResource(CoreR.string.delete_download),
+                        onClick = { deleteDownloadDialogOpen = true },
+                    )
+                } else if (item.canDownload) {
+                    TitleAction(
+                        CoreR.drawable.ic_download,
+                        stringResource(CoreR.string.download_button_description),
+                        onClick = {
+                            storageLocations = context.getExternalFilesDirs(null)
+                            if (storageLocations.size > 1) {
+                                storageSelectionDialogOpen = true
+                            } else {
+                                selectedStorageIndex = 0
+                                onDownloadClick(selectedStorageIndex)
+                            }
+                        },
+                    )
                 }
             }
         }
-        if (storageSelectionDialogOpen) {
-            val locations = remember {
-                storageLocations.map { dir ->
-                    val locationStringRes =
-                        if (Environment.isExternalStorageRemovable(dir)) CoreR.string.external
-                        else CoreR.string.internal
-                    val locationString = context.getString(locationStringRes)
+        if (showWatchLater) WatchLaterButton(item.id)
+        if (downloaderState != null) {
+            AnimatedVisibility(downloaderState.isDownloading) {
+                Column {
+                    DownloaderCard(
+                        state = downloaderState,
+                        onCancelClick = { cancelDownloadDialogOpen = true },
+                        onRetryClick = { onDownloadClick(selectedStorageIndex) },
+                    )
+                    Spacer(Modifier.height(MaterialTheme.spacings.small))
+                }
+            }
+        }
+    }
+    if (storageSelectionDialogOpen) {
+        val locations = remember {
+            storageLocations.map { dir ->
+                val locationStringRes =
+                    if (Environment.isExternalStorageRemovable(dir)) CoreR.string.external
+                    else CoreR.string.internal
+                val locationString = context.getString(locationStringRes)
 
-                    val stat = StatFs(dir.path)
-                    val availableMegaBytes = stat.availableBytes.div(1000000)
-                    context.getString(CoreR.string.storage_name, locationString, availableMegaBytes)
-                }
+                val stat = StatFs(dir.path)
+                val availableMegaBytes = stat.availableBytes.div(1000000)
+                context.getString(CoreR.string.storage_name, locationString, availableMegaBytes)
             }
-            StorageSelectionDialog(
-                storageLocations = locations,
-                onSelect = { storageIndex ->
-                    selectedStorageIndex = storageIndex
-                    onDownloadClick(selectedStorageIndex)
-                    storageSelectionDialogOpen = false
-                },
-                onDismiss = { storageSelectionDialogOpen = false },
-            )
         }
-        if (cancelDownloadDialogOpen) {
-            CancelDownloadDialog(
-                onCancel = {
-                    onDownloadCancelClick()
-                    cancelDownloadDialogOpen = false
-                },
-                onDismiss = { cancelDownloadDialogOpen = false },
-            )
-        }
-        if (deleteDownloadDialogOpen) {
-            DeleteDownloadDialog(
-                onDelete = {
-                    onDownloadDeleteClick()
-                    deleteDownloadDialogOpen = false
-                },
-                onDismiss = { deleteDownloadDialogOpen = false },
-            )
-        }
+        StorageSelectionDialog(
+            storageLocations = locations,
+            onSelect = { storageIndex ->
+                selectedStorageIndex = storageIndex
+                onDownloadClick(selectedStorageIndex)
+                storageSelectionDialogOpen = false
+            },
+            onDismiss = { storageSelectionDialogOpen = false },
+        )
+    }
+    if (cancelDownloadDialogOpen) {
+        CancelDownloadDialog(
+            onCancel = {
+                onDownloadCancelClick()
+                cancelDownloadDialogOpen = false
+            },
+            onDismiss = { cancelDownloadDialogOpen = false },
+        )
+    }
+    if (deleteDownloadDialogOpen) {
+        DeleteDownloadDialog(
+            onDelete = {
+                onDownloadDeleteClick()
+                deleteDownloadDialogOpen = false
+            },
+            onDismiss = { deleteDownloadDialogOpen = false },
+        )
+    }
+}
+
+@Composable
+private fun TitleAction(
+    icon: Int,
+    label: String,
+    selected: Boolean = false,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    FilledTonalIconButton(
+        onClick = onClick,
+        enabled = enabled,
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier.size(52.dp),
+        colors =
+            IconButtonDefaults.filledTonalIconButtonColors(
+                containerColor =
+                    if (selected) MaterialTheme.colorScheme.secondaryContainer
+                    else MaterialTheme.colorScheme.surfaceContainer,
+                contentColor =
+                    if (selected) MaterialTheme.colorScheme.onSecondaryContainer
+                    else MaterialTheme.colorScheme.onSurface,
+            ),
+    ) {
+        Icon(painterResource(icon), contentDescription = label)
     }
 }
 

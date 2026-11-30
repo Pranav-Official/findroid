@@ -1,5 +1,6 @@
 package dev.jdtech.jellyfin.presentation.film.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -51,6 +53,17 @@ fun ServerSelectionItem(
         onClick = onClick,
         modifier = modifier,
         enabled = server.server.currentUserId != null,
+        shape = MaterialTheme.shapes.large,
+        border =
+            BorderStroke(
+                1.dp,
+                if (selected) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.outlineVariant,
+            ),
+        colors =
+            CardDefaults.outlinedCardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            ),
     ) {
         Column(modifier = Modifier.padding(MaterialTheme.spacings.medium)) {
             Row(
@@ -80,7 +93,7 @@ fun ServerSelectionItem(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    Text(text = server.server.name, style = MaterialTheme.typography.titleMedium)
+                    Text(text = server.server.name, style = MaterialTheme.typography.titleLarge)
                     server.mainAddress?.let { address ->
                         Spacer(modifier = Modifier.height(MaterialTheme.spacings.extraSmall))
                         Text(

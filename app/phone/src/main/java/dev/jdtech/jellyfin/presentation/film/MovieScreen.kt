@@ -157,7 +157,7 @@ private fun MovieScreenLayout(
                                 text = movie.name,
                                 overflow = TextOverflow.Ellipsis,
                                 maxLines = 3,
-                                style = MaterialTheme.typography.headlineMedium,
+                                style = MaterialTheme.typography.headlineLarge,
                             )
                             movie.originalTitle?.let { originalTitle ->
                                 if (originalTitle != movie.name) {

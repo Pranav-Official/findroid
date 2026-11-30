@@ -4,13 +4,26 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/player_controls"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:background="@color/player_background">
+    android:layout_height="match_parent">
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="120dp"
+        android:layout_gravity="top"
+        android:background="@drawable/studio_player_top"
+        android:importantForAccessibility="no" />
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="108dp"
+        android:layout_gravity="bottom"
+        android:background="@drawable/studio_player_bottom"
+        android:importantForAccessibility="no" />
 
     <androidx.constraintlayout.widget.ConstraintLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_margin="8dp"
+        android:layout_margin="12dp"
         android:orientation="horizontal">
 
         <LinearLayout
@@ -43,7 +56,8 @@
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:textAppearance="@style/TextAppearance.Material3.TitleLarge"
-                android:textColor="@android:color/white"
+                android:textColor="@color/studio_player_ivory"
+                android:fontFamily="@font/bricolage_grotesque_bold"
                 tools:text="The Dawn of Despair" />
 
         </LinearLayout>
@@ -117,6 +131,10 @@
                 android:visibility="gone"
                 app:tint="@android:color/white" />
 
+            <Space
+                android:layout_width="8dp"
+                android:layout_height="0dp" />
+
             <ImageButton
                 android:id="@+id/btn_audio_track"
                 android:layout_width="wrap_content"
@@ -179,10 +197,10 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:background="@drawable/circle_background"
-            android:backgroundTint="@android:color/white"
+            android:backgroundTint="@color/studio_player_lime"
             android:padding="16dp"
             android:src="@drawable/ic_play"
-            app:tint="@android:color/black"
+            app:tint="@color/studio_player_ink"
             android:contentDescription="@string/player_controls_play_pause" />
 
         <ImageButton
@@ -267,7 +285,8 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:contentDescription="@string/player_controls_progress"
-            app:played_color="?attr/colorPrimary" />
+            app:played_color="@color/studio_player_lime"
+            app:scrubber_color="@color/studio_player_lime" />
 
     </LinearLayout>
 

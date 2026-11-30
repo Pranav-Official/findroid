@@ -20,7 +20,6 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.CachePolicy
 import coil3.request.crossfade
 import coil3.svg.SvgDecoder
-import com.google.android.material.color.DynamicColors
 import dagger.hilt.android.HiltAndroidApp
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.utils.ReleaseTree
@@ -58,10 +57,6 @@ class BaseApplication : Application(), Configuration.Provider, SingletonImageLoa
                     else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
                 }
             AppCompatDelegate.setDefaultNightMode(mode)
-        }
-
-        if (appPreferences.getValue(appPreferences.dynamicColors)) {
-            DynamicColors.applyToActivitiesIfAvailable(this)
         }
 
         val workManager = WorkManager.getInstance(applicationContext)

@@ -134,7 +134,7 @@ private fun SeasonScreenLayout(state: SeasonState, onAction: (SeasonAction) -> U
                                         text = season.name,
                                         overflow = TextOverflow.Ellipsis,
                                         maxLines = 3,
-                                        style = MaterialTheme.typography.headlineMedium,
+                                        style = MaterialTheme.typography.headlineLarge,
                                     )
                                 }
                             }

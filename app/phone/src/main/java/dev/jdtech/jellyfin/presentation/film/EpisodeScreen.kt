@@ -173,7 +173,7 @@ private fun EpisodeScreenLayout(
                                 text = episode.name,
                                 overflow = TextOverflow.Ellipsis,
                                 maxLines = 3,
-                                style = MaterialTheme.typography.headlineMedium,
+                                style = MaterialTheme.typography.headlineLarge,
                             )
                         }
                     },

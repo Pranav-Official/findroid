@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="studio_player_ink">#151022</color>
+    <color name="studio_player_lime">#D8F965</color>
+    <color name="studio_player_ivory">#FFF8EA</color>
+    <style name="Theme.Findroid.StudioPlayer" parent="Theme.Findroid.Player">
+        <item name="colorPrimary">@color/studio_player_lime</item>
+        <item name="colorOnPrimary">@color/studio_player_ink</item>
+        <item name="colorSurface">#211930</item>
+        <item name="colorSurfaceContainer">#211930</item>
+        <item name="colorSurfaceContainerHigh">#2B203A</item>
+        <item name="colorOnSurface">@color/studio_player_ivory</item>
+        <item name="colorOnSurfaceVariant">#CEC3DB</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

@@ -1,13 +1,12 @@
 package dev.jdtech.jellyfin.presentation.film.components
 
-import android.net.Uri
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.MaterialTheme
@@ -17,9 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import dev.jdtech.jellyfin.models.FindroidEpisode
@@ -35,34 +32,18 @@ fun ItemHeader(
     showLogo: Boolean = false,
     content: @Composable (BoxScope.() -> Unit) = {},
 ) {
-    val context = LocalContext.current
-    var backdropUri =
-        when (item) {
-            is FindroidEpisode -> item.images.primary
-            else -> item.images.backdrop
-        }
-
-    // Ugly workaround to append the files directory when loading local images
-    if (backdropUri?.scheme == null) {
-        backdropUri =
-            Uri.Builder()
-                .appendEncodedPath("${context.filesDir}")
-                .appendEncodedPath(backdropUri?.path)
-                .build()
-    }
+    val backdrop =
+        if (item is FindroidEpisode) item.images.primary ?: item.images.showBackdrop
+        else item.images.backdrop ?: item.images.primary
 
     ItemHeaderBase(
         item = item,
         showLogo = showLogo,
         backdropImage = {
-            AsyncImage(
-                model = backdropUri,
-                contentDescription = null,
-                modifier =
-                    Modifier.fillMaxSize()
-                        .parallaxLayoutModifier(scrollState = scrollState, rate = 2),
-                placeholder = ColorPainter(MaterialTheme.colorScheme.surfaceContainer),
-                contentScale = ContentScale.Crop,
+            StudioArtwork(
+                backdrop,
+                Modifier.matchParentSize()
+                    .parallaxLayoutModifier(scrollState = scrollState, rate = 2),
             )
         },
         content = content,
@@ -76,35 +57,18 @@ fun ItemHeader(
     showLogo: Boolean = false,
     content: @Composable (BoxScope.() -> Unit) = {},
 ) {
-    val context = LocalContext.current
-    var backdropUri =
-        when (item) {
-            is FindroidEpisode -> item.images.primary
-            is FindroidSeason -> item.images.showBackdrop
-            else -> item.images.backdrop
-        }
-
-    // Ugly workaround to append the files directory when loading local images
-    if (backdropUri?.scheme == null) {
-        backdropUri =
-            Uri.Builder()
-                .appendEncodedPath("${context.filesDir}")
-                .appendEncodedPath(backdropUri?.path)
-                .build()
-    }
+    val backdrop =
+        if (item is FindroidSeason) item.images.showBackdrop ?: item.images.primary
+        else item.images.backdrop ?: item.images.primary
 
     ItemHeaderBase(
         item = item,
         showLogo = showLogo,
         backdropImage = {
-            AsyncImage(
-                model = backdropUri,
-                contentDescription = null,
-                modifier =
-                    Modifier.fillMaxSize()
-                        .parallaxLayoutModifier(lazyListState = lazyListState, rate = 2),
-                placeholder = ColorPainter(MaterialTheme.colorScheme.surfaceContainer),
-                contentScale = ContentScale.Crop,
+            StudioArtwork(
+                backdrop,
+                Modifier.matchParentSize()
+                    .parallaxLayoutModifier(lazyListState = lazyListState, rate = 2),
             )
         },
         content = content,
@@ -115,7 +79,7 @@ fun ItemHeader(
 private fun ItemHeaderBase(
     item: FindroidItem,
     showLogo: Boolean = false,
-    backdropImage: @Composable (() -> Unit),
+    backdropImage: @Composable BoxScope.() -> Unit,
     content: @Composable (BoxScope.() -> Unit) = {},
 ) {
     val backgroundColor = MaterialTheme.colorScheme.background
@@ -126,15 +90,23 @@ private fun ItemHeaderBase(
             else -> item.images.logo
         }
 
-    Box(modifier = Modifier.height(288.dp).clipToBounds()) {
+    Box(modifier = Modifier.fillMaxWidth().heightIn(min = 310.dp).clipToBounds()) {
         backdropImage()
-        Canvas(modifier = Modifier.fillMaxSize()) {
+        Canvas(modifier = Modifier.matchParentSize()) {
             drawRect(Color.Black.copy(alpha = 0.1f))
+            drawRect(
+                Brush.verticalGradient(
+                    0f to backgroundColor.copy(alpha = 0.88f),
+                    0.24f to Color.Transparent,
+                ),
+            )
             drawRect(
                 brush =
                     Brush.verticalGradient(
-                        colors = listOf(Color.Transparent, backgroundColor),
-                        startY = 0f,
+                        0f to Color.Transparent,
+                        0.40f to Color.Transparent,
+                        0.76f to backgroundColor.copy(alpha = 0.84f),
+                        1f to backgroundColor,
                     ),
             )
         }
