@@ -60,4 +60,9 @@
    <string name="addresses_save_failed">Could not save the server addresses.</string>
    <string name="addresses_save">Save</string>
    <string name="addresses_saving">Checking addresses…</string>
+   <string name="library_scan">Scan library</string>
+   <string name="library_scan_requesting">Requesting…</string>
+   <string name="library_scan_requested">Library scan requested</string>
+   <string name="library_scan_admin_required">Sign in as a Jellyfin administrator to scan libraries.</string>
+   <string name="library_scan_failed">Could not confirm the scan request. Check Jellyfin before retrying.</string>
 </resources>

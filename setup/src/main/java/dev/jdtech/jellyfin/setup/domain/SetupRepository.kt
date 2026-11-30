@@ -25,6 +25,8 @@ interface SetupRepository {
 
     suspend fun setCurrentServer(serverId: String)
 
+    suspend fun scanLibrary(serverId: String)
+
     suspend fun addServer(address: String): Server
 
     suspend fun loadDisclaimer(): String?

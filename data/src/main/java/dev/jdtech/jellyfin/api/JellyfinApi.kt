@@ -85,6 +85,13 @@ class JellyfinApi(
     var userId: UUID? = null
         private set
 
+    fun createServerClient(server: Server, mainAddress: String, accessToken: String): ApiClient =
+        jellyfin.createApi(
+            baseUrl = addressForNetwork(server, mainAddress),
+            accessToken = accessToken,
+            httpClientOptions = client.httpClientOptions,
+        )
+
     @Synchronized
     fun useServer(server: Server, mainAddress: String, user: User?) {
         this.configuredServer = server

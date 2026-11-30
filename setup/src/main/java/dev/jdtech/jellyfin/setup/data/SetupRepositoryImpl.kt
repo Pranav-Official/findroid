@@ -17,6 +17,7 @@ import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
+import org.jellyfin.sdk.api.client.extensions.libraryApi
 import org.jellyfin.sdk.discovery.RecommendedServerInfo
 import org.jellyfin.sdk.discovery.RecommendedServerInfoScore
 import org.jellyfin.sdk.discovery.RecommendedServerIssue
@@ -71,6 +72,16 @@ class SetupRepositoryImpl(
             serverAddress.address,
             serverWithAddressAndUser.user,
         )
+    }
+
+    override suspend fun scanLibrary(serverId: String) {
+        val saved = checkNotNull(database.getServerWithAddressAndUser(serverId))
+        val address = checkNotNull(saved.address)
+        val token = checkNotNull(saved.user?.accessToken?.takeIf { it.isNotBlank() })
+        jellyfinApi
+            .createServerClient(saved.server, address.address, token)
+            .libraryApi
+            .refreshLibrary()
     }
 
     override suspend fun addServer(address: String): Server {

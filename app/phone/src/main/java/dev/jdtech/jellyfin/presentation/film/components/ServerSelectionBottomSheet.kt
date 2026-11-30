@@ -88,6 +88,8 @@ private fun ServerSelectionBottomSheetLayout(
                     server = server,
                     selected = server.server.id == currentServerId,
                     onClick = { onAction(ServersAction.OnServerClick(server.server.id)) },
+                    onScan = { onAction(ServersAction.ScanLibrary(server.server.id)) },
+                    scanStatus = state.libraryScans[server.server.id],
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
