@@ -14,6 +14,8 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { captionCss } from './Settings';
+import { FittedTitle } from './FittedTitle';
+import { Timeline } from './Timeline';
 import { ChoiceList, StateMessage } from './Theater';
 import { focusTarget, isBackKey } from './focus';
 import {
@@ -24,7 +26,6 @@ import {
   qualityOptions,
   resumeAt,
   seconds,
-  time,
   type Item,
   type Preferences,
   type Stream,
@@ -73,6 +74,7 @@ export function Player({
   const [error, setError] = useState('');
   const [options, setOptions] = useState<Option>();
   const [controls, setControls] = useState(true);
+  const [scrubbing, setScrubbing] = useState(false);
   const [text, setText] = useState('');
   const [nativeTracks, setNativeTracks] = useState<{ index: number; label: string }[]>([]);
   const [nativeSelected, setNativeSelected] = useState<number>();
@@ -118,14 +120,20 @@ export function Player({
       }
     };
     const update = () => {
+      if (!ready.current) return;
+      position.current = el.currentTime;
       setMediaTime(el.currentTime);
-      if (ready.current) position.current = el.currentTime;
+    };
+    const updateDuration = () => {
+      if (Number.isFinite(el.duration) && el.duration > 0) setDuration(el.duration);
     };
     const metadata = () => {
-      el.currentTime = Number.isFinite(el.duration)
-        ? Math.min(el.duration, position.current)
-        : position.current;
-      if (Number.isFinite(el.duration)) setDuration(el.duration);
+      updateDuration();
+      if (position.current > 0) {
+        el.currentTime = Number.isFinite(el.duration)
+          ? Math.min(el.duration, position.current)
+          : position.current;
+      }
       ready.current = true;
       setLoading(false);
       if (!started) {
@@ -158,6 +166,7 @@ export function Player({
       if (started) report('stop');
     };
     el.addEventListener('loadedmetadata', metadata);
+    el.addEventListener('durationchange', updateDuration);
     el.addEventListener('timeupdate', update);
     el.addEventListener('play', play);
     el.addEventListener('pause', pause);
@@ -187,7 +196,11 @@ export function Player({
         const HlsPlayer = hlsStream ? (await import('hls.js')).default : null;
         if (cancelled) return;
         if (HlsPlayer?.isSupported()) {
-          hls = new HlsPlayer({ enableWorker: false, lowLatencyMode: false });
+          hls = new HlsPlayer({
+            enableWorker: false,
+            lowLatencyMode: false,
+            startPosition: position.current,
+          });
           hls.on(HlsPlayer.Events.ERROR, (_, error) => {
             if (error.fatal) failed();
           });
@@ -208,6 +221,7 @@ export function Player({
       clearInterval(interval);
       if (started) report('stop');
       el.removeEventListener('loadedmetadata', metadata);
+      el.removeEventListener('durationchange', updateDuration);
       el.removeEventListener('timeupdate', update);
       el.removeEventListener('play', play);
       el.removeEventListener('pause', pause);
@@ -270,7 +284,13 @@ export function Player({
 
   function seek(value: number) {
     const el = video.current;
-    if (el && Number.isFinite(el.duration)) el.currentTime = Math.min(el.duration, Math.max(0, value));
+    if (!el || !Number.isFinite(value)) return;
+    const limit = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : duration;
+    if (!(limit > 0)) return;
+    const target = Math.min(limit, Math.max(0, value));
+    position.current = target;
+    if (ready.current) el.currentTime = target;
+    setMediaTime(target);
   }
   function toggle() {
     const el = video.current;
@@ -306,7 +326,7 @@ export function Player({
     if (preferences.skip_intro && segment?.Type === 'Intro') seek(seconds(segment.EndTicks));
   }, [segment, preferences.skip_intro]);
 
-  const shown = controls || paused || loading || !!options || !!error || !!segment;
+  const shown = controls || scrubbing || paused || loading || !!options || !!error || !!segment;
   useEffect(() => {
     if (!shown) player.current?.focus({ preventScroll: true });
   }, [shown]);
@@ -373,8 +393,8 @@ export function Player({
             <button className="icon-button" aria-label="Back to browsing" onClick={close}>
               <ArrowLeft />
             </button>
-            <div>
-              <strong>{item.Name}</strong>
+            <div className="player-heading">
+              <FittedTitle text={item.Name} as="strong" lines={1} />
               <small>{episode(item)}</small>
             </div>
             <button className="icon-button tail" aria-label="Toggle fullscreen" onClick={fullscreen}>
@@ -402,19 +422,15 @@ export function Player({
                 <SkipForward />
               </button>
             )}
-            <div className="timeline">
-              <time>{time(mediaTime)}</time>
-              <input
-                aria-label="Playback position"
-                type="range"
-                min={0}
-                max={duration || 1}
-                step={1}
-                value={mediaTime}
-                onChange={(e) => seek(+e.target.value)}
-              />
-              <time>{time(duration)}</time>
-            </div>
+            <Timeline
+              position={mediaTime}
+              duration={duration}
+              seek={seek}
+              onScrubbingChange={(active) => {
+                setScrubbing(active);
+                wake();
+              }}
+            />
             <div className="transport" data-focus-row>
               <button
                 className="icon-button"

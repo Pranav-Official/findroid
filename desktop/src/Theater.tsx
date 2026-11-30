@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import { focusTarget } from './focus';
+import { FittedTitle } from './FittedTitle';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Clapperboard, Play, Plus, X } from 'lucide-react';
 import { call, episode, isVideo, message, resumeAt, seconds, type Item, type Session } from './model';
 
@@ -66,7 +67,7 @@ export function Hero({
         />
       )}
       <div className="hero-content">
-        <h1>{item.Name}</h1>
+        <FittedTitle text={item.Name} />
         <Meta item={item} />
         {item.Overview && <p className="synopsis">{item.Overview}</p>}
         <div className="actions" data-focus-row>

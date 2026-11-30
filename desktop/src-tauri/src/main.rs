@@ -15,6 +15,18 @@ use tauri::Manager;
 use uuid::Uuid;
 
 fn main() {
+    // Avoid GPU buffer interchange for video on Linux. Some WebKitGTK and driver
+    // combinations render those frames as green even while decoding audio correctly.
+    #[cfg(target_os = "linux")]
+    for key in [
+        "WEBKIT_GST_DISABLE_GL_SINK",
+        "WEBKIT_GST_DMABUF_SINK_DISABLED",
+    ] {
+        if std::env::var_os(key).is_none() {
+            std::env::set_var(key, "1");
+        }
+    }
+
     tauri::Builder::default()
         .setup(|tauri| {
             let root = tauri.path().app_local_data_dir()?;
