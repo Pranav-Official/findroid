@@ -44,10 +44,11 @@ constructor(
                     it.id == server.currentServerAddressId
                 } ?: continue
             for (user in serverWithAddressesAndUsers.users) {
-                jellyfinApi.apply {
-                    api.update(baseUrl = serverAddress.address, accessToken = user.accessToken)
-                    userId = user.id
-                }
+                jellyfinApi.useServer(
+                    serverWithAddressesAndUsers.server,
+                    serverAddress.address,
+                    user,
+                )
                 val movies =
                     database.getMoviesByServerId(server.id).map {
                         it.toFindroidMovie(database, user.id)

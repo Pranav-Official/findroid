@@ -50,7 +50,6 @@ fun ServerSelectionBottomSheet(
     ObserveAsEvents(viewModel.events) { event ->
         when (event) {
             is ServersEvent.ServerChanged -> onUpdate()
-            is ServersEvent.AddressChanged -> onUpdate()
         }
     }
 
@@ -89,9 +88,6 @@ private fun ServerSelectionBottomSheetLayout(
                     server = server,
                     selected = server.server.id == currentServerId,
                     onClick = { onAction(ServersAction.OnServerClick(server.server.id)) },
-                    onClickAddress = { addressId ->
-                        onAction(ServersAction.OnAddressClick(addressId = addressId))
-                    },
                     modifier = Modifier.fillMaxWidth(),
                 )
             }

@@ -66,12 +66,11 @@ class SetupRepositoryImpl(
     override suspend fun setCurrentServer(serverId: String) {
         val serverWithAddressAndUser = database.getServerWithAddressAndUser(serverId) ?: return
         val serverAddress = serverWithAddressAndUser.address ?: return
-        val user = serverWithAddressAndUser.user
-
-        jellyfinApi.apply {
-            api.update(baseUrl = serverAddress.address, accessToken = user?.accessToken)
-            userId = user?.id
-        }
+        jellyfinApi.useServer(
+            serverWithAddressAndUser.server,
+            serverAddress.address,
+            serverWithAddressAndUser.user,
+        )
     }
 
     override suspend fun addServer(address: String): Server {
@@ -127,49 +126,20 @@ class SetupRepositoryImpl(
 
         Timber.d("Connecting to server: ${serverInfo.serverName}")
 
-        val serverInDatabase = database.getServer(serverInfo.id!!)
-
-        // Check if server is already in the database
-        // If so only add a new address to that server if it's different
+        val serverId = requireNotNull(serverInfo.id)
+        val address = ServerAddress(UUID.randomUUID(), serverId, recommendedServerInfo.address)
         val server =
-            if (serverInDatabase != null) {
-                val addresses = database.getServerWithAddresses(serverInDatabase.id).addresses
-                // If address is not in database, add it
-                if (addresses.none { it.address == recommendedServerInfo.address }) {
-                    val serverAddress =
-                        ServerAddress(
-                            id = UUID.randomUUID(),
-                            serverId = serverInDatabase.id,
-                            address = recommendedServerInfo.address,
-                        )
+            database.addServerWithMainAddress(
+                Server(
+                    id = serverId,
+                    name = requireNotNull(serverInfo.serverName),
+                    currentServerAddressId = address.id,
+                    currentUserId = null,
+                ),
+                address,
+            )
 
-                    database.insertServerAddress(serverAddress)
-                }
-                serverInDatabase
-            } else {
-                val serverAddress =
-                    ServerAddress(
-                        id = UUID.randomUUID(),
-                        serverId = serverInfo.id!!,
-                        address = recommendedServerInfo.address,
-                    )
-
-                val server =
-                    Server(
-                        id = serverInfo.id!!,
-                        name = serverInfo.serverName!!,
-                        currentServerAddressId = serverAddress.id,
-                        currentUserId = null,
-                    )
-
-                database.insertServer(server)
-                database.insertServerAddress(serverAddress)
-                server
-            }
-
-        jellyfinApi.apply {
-            api.update(baseUrl = recommendedServerInfo.address, accessToken = null)
-        }
+        jellyfinApi.useLoginAddress(recommendedServerInfo.address)
 
         return server
     }
@@ -244,10 +214,7 @@ class SetupRepositoryImpl(
         database.insertUser(user)
         database.updateServerCurrentUser(authenticationResult.serverId!!, user.id)
 
-        jellyfinApi.apply {
-            api.update(accessToken = authenticationResult.accessToken)
-            userId = authenticationResult.user?.id
-        }
+        setCurrentServer(user.serverId)
     }
 
     override suspend fun getUsers(serverId: String): List<User> {
@@ -279,23 +246,8 @@ class SetupRepositoryImpl(
     override suspend fun setCurrentUser(userId: UUID) {
         val server = getCurrentServer() ?: return
         val user = database.getUser(userId) ?: return
-        server.currentUserId = user.id
-        database.updateServer(server)
-
-        jellyfinApi.apply {
-            api.update(accessToken = user.accessToken)
-            this.userId = user.id
-        }
-    }
-
-    override suspend fun setCurrentAddress(addressId: UUID) {
-        val server = getCurrentServer() ?: return
-        val address = database.getAddress(id = addressId)
-        if (address.serverId != server.id) {
-            return
-        }
-        server.currentServerAddressId = address.id
-        database.updateServer(server)
-        jellyfinApi.apply { api.update(baseUrl = address.address) }
+        if (user.serverId != server.id) return
+        database.updateServerCurrentUser(server.id, user.id)
+        setCurrentServer(server.id)
     }
 }

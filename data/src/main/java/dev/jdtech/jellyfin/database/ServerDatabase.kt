@@ -38,7 +38,7 @@ import dev.jdtech.jellyfin.models.User
             FindroidTrickplayInfoDto::class,
             FindroidSegmentDto::class,
         ],
-    version = 8,
+    version = 9,
     autoMigrations =
         [
             AutoMigration(from = 2, to = 3),
@@ -46,6 +46,7 @@ import dev.jdtech.jellyfin.models.User
             AutoMigration(from = 4, to = 5, spec = ServerDatabase.TrickplayMigration::class),
             AutoMigration(from = 5, to = 6, spec = ServerDatabase.IntrosMigration::class),
             AutoMigration(from = 7, to = 8),
+            AutoMigration(from = 8, to = 9, spec = ServerDatabase.ServerAddressesMigration::class),
         ],
 )
 @ColumnTypeConverters(Converters::class)
@@ -55,6 +56,24 @@ abstract class ServerDatabase : RoomDatabase() {
     @DeleteTable(tableName = "trickPlayManifests") class TrickplayMigration : AutoMigrationSpec
 
     @DeleteTable(tableName = "intros") class IntrosMigration : AutoMigrationSpec
+
+    class ServerAddressesMigration : AutoMigrationSpec {
+        override suspend fun onPostMigrate(connection: SQLiteConnection) {
+            connection.execSQL(
+                """
+                UPDATE servers
+                SET currentServerAddressId = (
+                    SELECT id FROM serverAddresses WHERE serverId = servers.id ORDER BY rowid LIMIT 1
+                )
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM serverAddresses
+                    WHERE id = servers.currentServerAddressId AND serverId = servers.id
+                )
+                """
+                    .trimIndent(),
+            )
+        }
+    }
 }
 
 val MIGRATION_6_7 =

@@ -8,4 +8,7 @@ data class ServerWithAddresses(
     @Relation(parentColumns = ["id"], entityColumns = ["serverId"])
     val addresses: List<ServerAddress>,
     @Relation(parentColumns = ["currentUserId"], entityColumns = ["id"]) val user: User?,
-)
+) {
+    val mainAddress: ServerAddress?
+        get() = addresses.firstOrNull { it.id == server.currentServerAddressId }
+}

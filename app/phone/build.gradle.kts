@@ -63,6 +63,7 @@ android {
             val isBuildingBundle =
                 gradle.startParameter.taskNames.any { it.lowercase().contains("bundle") }
             isEnable = !isBuildingBundle
+            isUniversalApk = providers.gradleProperty("findroid.universalApk").orNull == "true"
 
             reset()
             include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")

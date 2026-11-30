@@ -58,7 +58,6 @@ fun ServersScreen(
     ObserveAsEvents(viewModel.events) { event ->
         when (event) {
             is ServersEvent.ServerChanged -> navigateToUsers()
-            else -> Unit
         }
     }
 
@@ -102,7 +101,7 @@ private fun ServersScreenLayout(state: ServersState, onAction: (ServersAction) -
                     items(state.servers) { server ->
                         ServerItem(
                             name = server.server.name,
-                            address = server.addresses.first().address,
+                            address = server.mainAddress?.address.orEmpty(),
                             onClick = { onAction(ServersAction.OnServerClick(server.server.id)) },
                             onLongClick = {
                                 selectedServer = server.server

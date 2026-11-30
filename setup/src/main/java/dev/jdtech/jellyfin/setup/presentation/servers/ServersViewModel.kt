@@ -5,7 +5,6 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.setup.domain.SetupRepository
-import java.util.UUID
 import javax.inject.Inject
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -41,14 +40,6 @@ constructor(private val repository: SetupRepository, private val appPreferences:
         }
     }
 
-    private fun setCurrentAddress(addressId: UUID) {
-        viewModelScope.launch {
-            repository.setCurrentAddress(addressId)
-
-            eventsChannel.send(ServersEvent.AddressChanged)
-        }
-    }
-
     private fun deleteServer(serverId: String) {
         viewModelScope.launch {
             repository.deleteServer(serverId)
@@ -60,9 +51,6 @@ constructor(private val repository: SetupRepository, private val appPreferences:
         when (action) {
             is ServersAction.OnServerClick -> {
                 setCurrentServer(action.serverId)
-            }
-            is ServersAction.OnAddressClick -> {
-                setCurrentAddress(action.addressId)
             }
             is ServersAction.DeleteServer -> {
                 deleteServer(action.serverId)

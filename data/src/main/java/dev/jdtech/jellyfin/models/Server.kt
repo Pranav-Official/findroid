@@ -10,4 +10,6 @@ data class Server(
     val name: String,
     var currentServerAddressId: UUID?,
     var currentUserId: UUID?,
+    val localAddress: String? = null,
+    val localWifiSsid: String? = null,
 )

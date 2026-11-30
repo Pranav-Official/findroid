@@ -43,4 +43,21 @@
    <string name="add_server_address">Add server address</string>
    <string name="remove_server_address">Remove server address</string>
    <string name="remove_server_address_dialog_text">Are you sure you want to remove the server address %1$s</string>
+   <string name="addresses_back">Back</string>
+   <string name="main_address">Main address</string>
+   <string name="local_address_optional">Local address (optional)</string>
+   <string name="local_wifi_name">Wi-Fi name (SSID)</string>
+   <string name="local_address_help">On this exact Wi-Fi network, Findroid uses the local address. Everywhere else it uses the main address. Clear both local fields to turn off switching.</string>
+   <string name="local_wifi_permission_help">Android needs precise location access and device location turned on to read the Wi-Fi name. Findroid uses the main address when the Wi-Fi name is unavailable.</string>
+   <string name="local_wifi_permission">Allow Wi-Fi name access</string>
+   <string name="main_address_invalid">Enter a valid main address starting with http:// or https://.</string>
+   <string name="local_address_invalid">Enter a valid local address starting with http:// or https:// that differs from the main address.</string>
+   <string name="local_address_incomplete">Enter both a local address and a Wi-Fi name, or clear both fields.</string>
+   <string name="main_address_mismatch">The main address points to a different Jellyfin server.</string>
+   <string name="local_address_mismatch">The local address points to a different Jellyfin server.</string>
+   <string name="main_address_unreachable">Could not reach the Jellyfin server at the main address. Check the address and try again.</string>
+   <string name="local_address_unreachable">Could not reach the Jellyfin server at the local address. Connect to its Wi-Fi network and try again.</string>
+   <string name="addresses_save_failed">Could not save the server addresses.</string>
+   <string name="addresses_save">Save</string>
+   <string name="addresses_saving">Checking addresses…</string>
 </resources>

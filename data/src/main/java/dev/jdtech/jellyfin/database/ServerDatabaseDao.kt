@@ -5,7 +5,6 @@ import androidx.room3.Insert
 import androidx.room3.OnConflictStrategy
 import androidx.room3.Query
 import androidx.room3.Transaction
-import androidx.room3.Update
 import dev.jdtech.jellyfin.models.FindroidEpisodeDto
 import dev.jdtech.jellyfin.models.FindroidMediaStreamDto
 import dev.jdtech.jellyfin.models.FindroidMovieDto
@@ -26,25 +25,45 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface ServerDatabaseDao {
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertServer(server: Server)
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertServer(server: Server): Long
+
+    @Transaction
+    suspend fun addServerWithMainAddress(server: Server, address: ServerAddress): Server {
+        if (insertServer(server) != -1L) insertServerAddress(address)
+        return checkNotNull(getServer(server.id))
+    }
+
+    @Query(
+        "UPDATE servers SET currentServerAddressId = :mainId, localAddress = :localAddress, localWifiSsid = :ssid WHERE id = :serverId",
+    )
+    suspend fun updateServerAddresses(
+        serverId: String,
+        mainId: UUID,
+        localAddress: String?,
+        ssid: String?,
+    )
+
+    @Transaction
+    suspend fun saveServerAddresses(
+        serverId: String,
+        mainAddress: String,
+        localAddress: String?,
+        ssid: String?,
+    ) {
+        val server = checkNotNull(getServer(serverId))
+        val mainId = server.currentServerAddressId ?: UUID.randomUUID()
+        insertServerAddress(ServerAddress(mainId, serverId, mainAddress))
+        updateServerAddresses(serverId, mainId, localAddress, ssid)
+    }
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertServerAddress(address: ServerAddress)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertUser(user: User)
 
-    @Update suspend fun updateServer(server: Server)
-
     @Query("SELECT * FROM servers WHERE id = :id") suspend fun getServer(id: String): Server?
 
     @Query("SELECT * FROM users WHERE id = :id") suspend fun getUser(id: UUID): User?
-
-    @Transaction
-    @Query("SELECT * FROM servers WHERE id = :id")
-    suspend fun getServerWithAddresses(id: String): ServerWithAddresses
-
-    @Query("SELECT * FROM serverAddresses WHERE id = :id")
-    suspend fun getAddress(id: UUID): ServerAddress
 
     @Query("SELECT * FROM users WHERE serverId = :serverId")
     suspend fun getUsers(serverId: String): List<User>
@@ -76,8 +95,6 @@ interface ServerDatabaseDao {
 
     @Query("DELETE FROM users WHERE id = :id") suspend fun deleteUser(id: UUID)
 
-    @Query("DELETE FROM serverAddresses WHERE id = :id") suspend fun deleteServerAddress(id: UUID)
-
     @Query("UPDATE servers SET currentUserId = :userId WHERE id = :serverId")
     suspend fun updateServerCurrentUser(serverId: String, userId: UUID)
 
@@ -85,11 +102,6 @@ interface ServerDatabaseDao {
         "SELECT * FROM users WHERE id = (SELECT currentUserId FROM servers WHERE id = :serverId)",
     )
     suspend fun getServerCurrentUser(serverId: String): User?
-
-    @Query(
-        "SELECT * FROM serverAddresses WHERE id = (SELECT currentServerAddressId FROM servers WHERE id = :serverId)",
-    )
-    suspend fun getServerCurrentAddress(serverId: String): ServerAddress?
 
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertMovie(movie: FindroidMovieDto)
 
