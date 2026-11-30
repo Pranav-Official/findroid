@@ -11,6 +11,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
+  ChevronDown,
   Compass,
   Keyboard as KeyboardIcon,
   Link2,
@@ -900,7 +901,8 @@ function Confirm({
 }) {
   const [quality, setQuality] = useState<Quality | null>();
   const [failed, setFailed] = useState(false);
-  const [profile, setProfile] = useState('');
+  const [profile, setProfile] = useState<number | null>(null);
+  const [profilesOpen, setProfilesOpen] = useState(false);
   useEffect(() => {
     let live = true;
     void call<Quality | null>('seerr_quality', {
@@ -923,6 +925,22 @@ function Confirm({
   }, [title]);
 
   const fallback = quality?.profiles.find(({ id }) => id === quality.defaultProfileId);
+  const profiles = quality
+    ? [
+        { id: null, name: fallback?.name ?? 'Seerr default' },
+        ...quality.profiles.filter(({ id }) => id !== fallback?.id),
+      ]
+    : [];
+  const selected = profiles.find(({ id }) => id === profile);
+  useEffect(() => {
+    if (profilesOpen) focusTarget(`seerr-quality-${profile ?? 'default'}`);
+  }, [profilesOpen, profile]);
+
+  function closeProfiles() {
+    setProfilesOpen(false);
+    focusTarget('seerr-quality-trigger', false);
+  }
+
   return (
     <div className="seerr-modal">
       <section
@@ -931,8 +949,16 @@ function Confirm({
         aria-labelledby="seerr-confirm"
         data-focus-scope="active"
         onKeyDown={(event) => {
+          if (profilesOpen && isBackKey(event.key)) {
+            event.preventDefault();
+            event.stopPropagation();
+            closeProfiles();
+            return;
+          }
           if (event.key !== 'Tab') return;
-          const buttons = event.currentTarget.querySelectorAll<HTMLElement>('button, select');
+          const buttons = [...event.currentTarget.querySelectorAll('button')].filter(
+            (button) => !button.closest('[hidden]'),
+          );
           const first = buttons[0];
           const last = buttons[buttons.length - 1];
           if (event.target !== (event.shiftKey ? first : last)) return;
@@ -944,19 +970,47 @@ function Confirm({
         {selection && <p className="seerr-selection">{selection}</p>}
         <p>Seerr will add this to My requests. Your account’s approval rules apply.</p>
         {quality ? (
-          <label className="seerr-quality">
-            Quality profile
-            <select value={profile} onChange={(event) => setProfile(event.target.value)}>
-              <option value="">{fallback ? fallback.name + ' (Default)' : 'Seerr default'}</option>
-              {quality.profiles
-                .filter(({ id }) => id !== fallback?.id)
-                .map(({ id, name }) => (
-                  <option key={id} value={id}>
-                    {name}
-                  </option>
-                ))}
-            </select>
-          </label>
+          <div className="seerr-quality">
+            <span id="seerr-quality-label">Quality profile</span>
+            <button
+              type="button"
+              className="seerr-quality-trigger"
+              data-focus-id="seerr-quality-trigger"
+              aria-labelledby="seerr-quality-label seerr-quality-selected"
+              aria-expanded={profilesOpen}
+              aria-controls="seerr-quality-options"
+              onClick={() => (profilesOpen ? closeProfiles() : setProfilesOpen(true))}
+            >
+              <span id="seerr-quality-selected">{selected?.name}</span>
+              {profile === null && fallback && <span className="seerr-quality-default">Default</span>}
+              <ChevronDown aria-hidden="true" />
+            </button>
+            <div
+              id="seerr-quality-options"
+              className="seerr-quality-options"
+              role="group"
+              aria-labelledby="seerr-quality-label"
+              hidden={!profilesOpen}
+            >
+              {profiles.map(({ id, name }) => (
+                <button
+                  type="button"
+                  key={id ?? 'default'}
+                  className="seerr-quality-option"
+                  data-focus-id={`seerr-quality-${id ?? 'default'}`}
+                  aria-pressed={id === profile}
+                  onClick={() => {
+                    setProfile(id);
+                    closeProfiles();
+                  }}
+                >
+                  <span>{name}</span>
+                  {id === null && fallback && <span className="seerr-quality-default">Default</span>}
+                  {id === profile && <Check aria-hidden="true" />}
+                </button>
+              ))}
+            </div>
+          </div>
         ) : quality === undefined ? (
           <p role="status">Loading quality profiles…</p>
         ) : (
@@ -970,7 +1024,9 @@ function Confirm({
             className="pill primary"
             onClick={() =>
               send(
-                quality && profile ? { serverId: quality.serverId, profileId: Number(profile) } : undefined,
+                quality && profile !== null
+                  ? { serverId: quality.serverId, profileId: profile }
+                  : undefined,
               )
             }
           >

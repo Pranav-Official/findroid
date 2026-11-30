@@ -1221,10 +1221,12 @@ select {
   display: grid;
   place-items: center;
   background: #100c19d9;
-  padding: var(--gutter);
+  padding: clamp(12px, 3vh, 42px) var(--gutter);
 }
 .seerr-modal > section {
   width: min(28rem, 100%);
+  max-height: calc(100dvh - 2 * clamp(12px, 3vh, 42px));
+  overflow: auto;
   border: 1px solid var(--line);
   border-radius: 1rem;
   padding: 1.45rem;
@@ -1250,11 +1252,55 @@ select {
   gap: 0.35rem;
   margin-block: 0.85rem;
 }
-.seerr-quality select {
-  width: 100%;
-  border: 1px solid var(--line);
-  border-radius: 0.5rem;
-  background: var(--deep);
+.seerr-quality-trigger,
+.seerr-quality-option {
+  display: flex;
+  align-items: center;
+  justify-content: start;
+  gap: 0.55rem;
+  min-height: 2.6rem;
+  padding: 0.5rem 0.75rem;
+  text-align: start;
   color: var(--ivory);
-  padding: 0.6rem 0.7rem;
+  border-radius: 0.55rem;
+}
+.seerr-quality-trigger {
+  border: 1px solid var(--line);
+  background: var(--deep);
+}
+.seerr-quality-trigger > span:first-child,
+.seerr-quality-option > span:first-child {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.seerr-quality-trigger[aria-expanded='true'] > svg {
+  transform: rotate(180deg);
+}
+.seerr-quality-options {
+  display: grid;
+  gap: 0.25rem;
+  max-height: min(13.5rem, 34vh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0.35rem;
+  border: 1px solid var(--line);
+  border-radius: 0.7rem;
+  background: var(--deep);
+}
+.seerr-quality-option[aria-pressed='true'] {
+  background: #d8f96518;
+  color: var(--lime);
+}
+.seerr-quality-option:focus-visible {
+  outline-offset: -2px;
+}
+.seerr-quality-default {
+  flex: none;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 0.1rem 0.42rem;
+  color: var(--dim);
+  font-size: 0.68rem;
+  font-weight: 650;
+  line-height: 1.4;
 }
