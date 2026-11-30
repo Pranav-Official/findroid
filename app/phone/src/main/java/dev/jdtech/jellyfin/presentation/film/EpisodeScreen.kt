@@ -220,6 +220,7 @@ private fun EpisodeScreenLayout(
                         Spacer(Modifier.height(MaterialTheme.spacings.small))
                     }
                     ItemButtonsBar(
+                        showWatchLater = true,
                         item = episode,
                         downloaderState = downloaderState,
                         onPlayClick = { startFromBeginning ->

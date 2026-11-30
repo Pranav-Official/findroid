@@ -52,6 +52,7 @@ fun ItemButtonsBar(
     modifier: Modifier = Modifier,
     downloaderState: DownloaderState? = null,
     canPlay: Boolean = true,
+    showWatchLater: Boolean = false,
 ) {
     val context = LocalContext.current
     val windowSizeClass = currentWindowAdaptiveInfo().windowSizeClass
@@ -181,6 +182,7 @@ fun ItemButtonsBar(
                     }
                 }
             }
+            if (showWatchLater) WatchLaterButton(item.id)
             if (downloaderState != null) {
                 AnimatedVisibility(downloaderState.isDownloading) {
                     Column {

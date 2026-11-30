@@ -93,6 +93,14 @@ class JellyfinApi(
         )
 
     @Synchronized
+    fun createPlaybackClient(address: String): ApiClient =
+        jellyfin.createApi(
+            baseUrl = address,
+            accessToken = client.accessToken,
+            httpClientOptions = client.httpClientOptions,
+        )
+
+    @Synchronized
     fun useServer(server: Server, mainAddress: String, user: User?) {
         this.configuredServer = server
         this.mainAddress = mainAddress

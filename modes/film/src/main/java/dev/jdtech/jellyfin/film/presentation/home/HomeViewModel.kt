@@ -14,7 +14,9 @@ import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.utils.toView
 import java.util.UUID
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -41,38 +43,49 @@ constructor(
     private val uiTextContinueWatching = UiText.StringResource(FilmR.string.continue_watching)
     private val uiTextNextUp = UiText.StringResource(FilmR.string.next_up)
 
+    private var loadJob: Job? = null
+
+    suspend fun loadWatchLater(ids: List<UUID>) = repository.getItemsByIds(ids)
+
     fun loadData() {
         Timber.i("Loading data")
-        viewModelScope.launch(Dispatchers.Default) {
-            _state.emit(_state.value.copy(isLoading = true, error = null))
-            try {
-                appPreferences.getValue(appPreferences.currentServer)?.let { serverId ->
-                    loadServerName(serverId)
+        loadJob?.cancel()
+        loadJob =
+            viewModelScope.launch(Dispatchers.Default) {
+                _state.update { it.copy(isLoading = true, error = null) }
+                try {
+                    val server =
+                        appPreferences.getValue(appPreferences.currentServer)?.let {
+                            database.getServer(it)
+                        }
+                    _state.update { previous ->
+                        if (
+                            previous.server?.id != server?.id ||
+                                previous.server?.currentUserId != server?.currentUserId
+                        )
+                            HomeState(server = server, isLoading = true)
+                        else previous.copy(isLoading = true, error = null)
+                    }
+                    loadSection { loadResumeItems() }
+                    loadSection { loadSuggestions() }
+                    loadSection { loadNextUpItems() }
+                    loadSection { loadViews() }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    _state.emit(_state.value.copy(error = e))
                 }
-
-                loadSection { loadSuggestions() }
-                loadSection { loadResumeItems() }
-                loadSection { loadNextUpItems() }
-                loadSection { loadViews() }
-            } catch (e: Exception) {
-                _state.emit(_state.value.copy(error = e))
+                _state.emit(_state.value.copy(isLoading = false))
             }
-            _state.emit(_state.value.copy(isLoading = false))
-        }
     }
 
     private suspend fun loadSection(load: suspend () -> Unit) {
         try {
             load()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             _state.update { it.copy(error = it.error ?: e) }
-        }
-    }
-
-    private suspend fun loadServerName(serverId: String) {
-        val server = database.getServer(serverId)
-        if (server != null) {
-            _state.emit(_state.value.copy(server = server))
         }
     }
 

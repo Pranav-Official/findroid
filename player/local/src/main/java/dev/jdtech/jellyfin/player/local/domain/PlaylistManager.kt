@@ -6,8 +6,10 @@ import dev.jdtech.jellyfin.models.FindroidChapter
 import dev.jdtech.jellyfin.models.FindroidEpisode
 import dev.jdtech.jellyfin.models.FindroidItem
 import dev.jdtech.jellyfin.models.FindroidMovie
+import dev.jdtech.jellyfin.models.FindroidSource
 import dev.jdtech.jellyfin.models.FindroidSourceType
 import dev.jdtech.jellyfin.models.FindroidSources
+import dev.jdtech.jellyfin.models.PlaybackConnection
 import dev.jdtech.jellyfin.player.core.domain.models.ExternalSubtitle
 import dev.jdtech.jellyfin.player.core.domain.models.PlayerChapter
 import dev.jdtech.jellyfin.player.core.domain.models.PlayerItem
@@ -29,7 +31,6 @@ class PlaylistManager @Inject internal constructor(private val repository: Jelly
     suspend fun getInitialItem(
         itemId: UUID,
         itemKind: BaseItemKind,
-        mediaSourceIndex: Int? = null,
         startFromBeginning: Boolean = false,
     ): PlayerItem? {
         Timber.d("Retrieving initial player item")
@@ -122,7 +123,7 @@ class PlaylistManager @Inject internal constructor(private val repository: Jelly
 
         val playbackPosition =
             if (!startFromBeginning) initialItem.playbackPositionTicks.div(10000) else 0
-        val playerItem = initialItem.toPlayerItem(mediaSourceIndex, playbackPosition)
+        val playerItem = initialItem.toPlayerItem(playbackPosition)
         playerItems.add(playerItem)
 
         return playerItem
@@ -142,7 +143,7 @@ class PlaylistManager @Inject internal constructor(private val repository: Jelly
                         val item = items[itemIndex]
                         if (playerItems.firstOrNull { it.itemId == item.id } == null) {
                             try {
-                                item.toPlayerItem(null, 0L)
+                                item.toPlayerItem(0L)
                             } catch (e: Exception) {
                                 Timber.e("Failed to retrieve previous player item: $e")
                                 null
@@ -176,7 +177,7 @@ class PlaylistManager @Inject internal constructor(private val repository: Jelly
                         val item = items[itemIndex]
                         if (playerItems.firstOrNull { it.itemId == item.id } == null) {
                             try {
-                                item.toPlayerItem(null, 0L)
+                                item.toPlayerItem(0L)
                             } catch (e: Exception) {
                                 Timber.e("Failed to retrieve next player item: $e")
                                 null
@@ -200,19 +201,54 @@ class PlaylistManager @Inject internal constructor(private val repository: Jelly
         currentItemIndex = items.indexOfFirst { it.id == itemId }
     }
 
-    private suspend fun FindroidItem.toPlayerItem(
-        mediaSourceIndex: Int?,
-        playbackPosition: Long,
+    suspend fun reconnect(
+        item: PlayerItem,
+        connection: PlaybackConnection,
+        forceCompatible: Boolean,
     ): PlayerItem {
-        Timber.d("Converting FindroidItem ${this.id} to PlayerItem")
+        val source =
+            repository.getPlaybackSource(
+                itemId = item.itemId,
+                connection = connection,
+                mediaSourceId = item.mediaSourceId,
+                forceCompatible = forceCompatible,
+            )
+        return item.withSource(source, connection)
+    }
 
-        val mediaSources = repository.getMediaSources(id, true)
-        val mediaSource =
-            if (mediaSourceIndex == null) {
-                mediaSources.firstOrNull { it.type == FindroidSourceType.LOCAL } ?: mediaSources[0]
-            } else {
-                mediaSources[mediaSourceIndex]
+    private suspend fun FindroidItem.toPlayerItem(playbackPosition: Long): PlayerItem {
+        val connection = repository.getPlaybackConnection()
+        val mediaSource = repository.getPlaybackSource(id, connection)
+        val trickplayInfo =
+            (this as? FindroidSources)?.trickplayInfo?.get(mediaSource.id)?.let {
+                TrickplayInfo(
+                    width = it.width,
+                    height = it.height,
+                    tileWidth = it.tileWidth,
+                    tileHeight = it.tileHeight,
+                    thumbnailCount = it.thumbnailCount,
+                    interval = it.interval,
+                    bandwidth = it.bandwidth,
+                )
             }
+        return PlayerItem(
+                name = name,
+                itemId = id,
+                mediaSourceId = mediaSource.id,
+                playbackPosition = playbackPosition,
+                parentIndexNumber = (this as? FindroidEpisode)?.parentIndexNumber,
+                indexNumber = (this as? FindroidEpisode)?.indexNumber,
+                indexNumberEnd = (this as? FindroidEpisode)?.indexNumberEnd,
+                chapters = chapters.toPlayerChapters(),
+                trickplayInfo = trickplayInfo,
+            )
+            .withSource(mediaSource, connection)
+    }
+
+    private fun PlayerItem.withSource(
+        mediaSource: FindroidSource,
+        connection: PlaybackConnection?,
+    ): PlayerItem {
         val externalSubtitles =
             mediaSource.mediaStreams
                 .filter { mediaStream ->
@@ -227,41 +263,21 @@ class PlaylistManager @Inject internal constructor(private val repository: Jelly
                         mediaStream.path!!.toUri(),
                         when (mediaStream.codec) {
                             "subrip" -> MimeTypes.APPLICATION_SUBRIP
-                            "webvtt" -> MimeTypes.APPLICATION_SUBRIP
+                            "webvtt",
+                            "vtt" -> MimeTypes.TEXT_VTT
                             "ass" -> MimeTypes.TEXT_SSA
                             else -> MimeTypes.TEXT_UNKNOWN
                         },
                     )
                 }
-        val trickplayInfo =
-            when (this) {
-                is FindroidSources -> {
-                    this.trickplayInfo?.get(mediaSource.id)?.let {
-                        TrickplayInfo(
-                            width = it.width,
-                            height = it.height,
-                            tileWidth = it.tileWidth,
-                            tileHeight = it.tileHeight,
-                            thumbnailCount = it.thumbnailCount,
-                            interval = it.interval,
-                            bandwidth = it.bandwidth,
-                        )
-                    }
-                }
-                else -> null
-            }
-        return PlayerItem(
-            name = name,
-            itemId = id,
-            mediaSourceId = mediaSource.id,
+        val online = mediaSource.type == FindroidSourceType.REMOTE
+        return copy(
             mediaSourceUri = mediaSource.path,
-            playbackPosition = playbackPosition,
-            parentIndexNumber = if (this is FindroidEpisode) parentIndexNumber else null,
-            indexNumber = if (this is FindroidEpisode) indexNumber else null,
-            indexNumberEnd = if (this is FindroidEpisode) indexNumberEnd else null,
             externalSubtitles = externalSubtitles,
-            chapters = chapters.toPlayerChapters(),
-            trickplayInfo = trickplayInfo,
+            serverAddress = connection?.address?.takeIf { online },
+            maxBitrate = connection?.maxBitrate?.takeIf { online },
+            playSessionId = mediaSource.playbackSession?.id,
+            isTranscoded = mediaSource.playbackSession?.isTranscoded == true,
         )
     }
 

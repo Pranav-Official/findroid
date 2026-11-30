@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mobile_streaming_quality">Mobile streaming quality</string>
+    <string name="mobile_streaming_quality_summary">Limit stream bitrate while using mobile data.</string>
+    <string-array name="mobile_streaming_quality_labels">
+        <item>Original quality</item>
+        <item>8 Mbps</item>
+        <item>4 Mbps</item>
+        <item>2 Mbps</item>
+        <item>1 Mbps</item>
+    </string-array>
+    <string-array name="mobile_streaming_quality_values" translatable="false">
+        <item>0</item>
+        <item>8000000</item>
+        <item>4000000</item>
+        <item>2000000</item>
+        <item>1000000</item>
+    </string-array>
+</resources>

@@ -187,6 +187,7 @@ private fun ShowScreenLayout(state: ShowState, onAction: (ShowAction) -> Unit) {
                     }
                     Spacer(Modifier.height(MaterialTheme.spacings.small))
                     ItemButtonsBar(
+                        showWatchLater = true,
                         item = show,
                         onPlayClick = { startFromBeginning ->
                             onAction(ShowAction.Play(startFromBeginning = startFromBeginning))

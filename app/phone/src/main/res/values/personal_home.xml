@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="resume_playback">Resume</string>
+    <string name="customize_home">Customize home</string>
+    <string name="save_home_layout">Save</string>
+    <string name="recently_added_home">Recently Added</string>
+    <string name="watch_later">Watch Later</string>
+    <string name="watch_later_add">Add to Watch Later</string>
+    <string name="watch_later_remove">Remove from Watch Later</string>
+    <string name="watch_later_load_error">Could not load Watch Later. Pull down to retry.</string>
+    <string name="move_home_row_up">Move %1$s up</string>
+    <string name="move_home_row_down">Move %1$s down</string>
+</resources>

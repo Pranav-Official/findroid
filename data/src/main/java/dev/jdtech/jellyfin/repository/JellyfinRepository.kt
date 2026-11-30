@@ -10,6 +10,8 @@ import dev.jdtech.jellyfin.models.FindroidSeason
 import dev.jdtech.jellyfin.models.FindroidSegment
 import dev.jdtech.jellyfin.models.FindroidShow
 import dev.jdtech.jellyfin.models.FindroidSource
+import dev.jdtech.jellyfin.models.PlaybackConnection
+import dev.jdtech.jellyfin.models.PlaybackSession
 import dev.jdtech.jellyfin.models.SortBy
 import dev.jdtech.jellyfin.models.SortOrder
 import java.util.UUID
@@ -36,6 +38,8 @@ interface JellyfinRepository {
     suspend fun getLibraries(): List<FindroidCollection>
 
     suspend fun getItem(itemId: UUID): FindroidItem?
+
+    suspend fun getItemsByIds(ids: List<UUID>): List<FindroidItem> = ids.mapNotNull { getItem(it) }
 
     suspend fun getItems(
         parentId: UUID? = null,
@@ -88,6 +92,18 @@ interface JellyfinRepository {
 
     suspend fun getMediaSources(itemId: UUID, includePath: Boolean = false): List<FindroidSource>
 
+    fun getPlaybackConnection(): PlaybackConnection? = null
+
+    suspend fun getPlaybackSource(
+        itemId: UUID,
+        connection: PlaybackConnection?,
+        mediaSourceId: String? = null,
+        forceCompatible: Boolean = false,
+    ): FindroidSource {
+        val sources = getMediaSources(itemId, includePath = true)
+        return checkNotNull(sources.firstOrNull { mediaSourceId == null || it.id == mediaSourceId })
+    }
+
     suspend fun getStreamUrl(itemId: UUID, mediaSourceId: String): String
 
     suspend fun getSegments(itemId: UUID): List<FindroidSegment>
@@ -96,11 +112,21 @@ interface JellyfinRepository {
 
     suspend fun postCapabilities()
 
-    suspend fun postPlaybackStart(itemId: UUID)
+    suspend fun postPlaybackStart(itemId: UUID, session: PlaybackSession? = null)
 
-    suspend fun postPlaybackStop(itemId: UUID, positionTicks: Long, playedPercentage: Int)
+    suspend fun postPlaybackStop(
+        itemId: UUID,
+        positionTicks: Long,
+        playedPercentage: Int,
+        session: PlaybackSession? = null,
+    )
 
-    suspend fun postPlaybackProgress(itemId: UUID, positionTicks: Long, isPaused: Boolean)
+    suspend fun postPlaybackProgress(
+        itemId: UUID,
+        positionTicks: Long,
+        isPaused: Boolean,
+        session: PlaybackSession? = null,
+    )
 
     suspend fun markAsFavorite(itemId: UUID)
 

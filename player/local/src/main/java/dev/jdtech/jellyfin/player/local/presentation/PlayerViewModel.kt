@@ -11,14 +11,19 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.jdtech.jellyfin.models.FindroidSegment
 import dev.jdtech.jellyfin.models.FindroidSegmentType
+import dev.jdtech.jellyfin.models.PlaybackConnection
+import dev.jdtech.jellyfin.models.PlaybackSession
 import dev.jdtech.jellyfin.player.core.domain.models.PlayerChapter
 import dev.jdtech.jellyfin.player.core.domain.models.PlayerItem
 import dev.jdtech.jellyfin.player.core.domain.models.Trickplay
@@ -31,15 +36,18 @@ import dev.jdtech.jellyfin.settings.domain.Constants
 import java.util.UUID
 import javax.inject.Inject
 import kotlin.math.ceil
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.GlobalScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.jellyfin.sdk.model.api.BaseItemKind
@@ -81,6 +89,14 @@ constructor(
         val currentChapters: List<PlayerChapter>,
         val fileLoaded: Boolean,
     )
+
+    private var connectionMonitor: Job? = null
+    private var streamRecovery: Job? = null
+    private var recoveryItemId: UUID? = null
+    private var attemptedRoute: PlaybackConnection? = null
+    private var attemptedCompatibility = false
+    private var interrupted = false
+    private var reportedItem: PlayerItem? = null
 
     private var items: MutableList<PlayerItem> = mutableListOf()
 
@@ -183,7 +199,6 @@ constructor(
                     playlistManager.getInitialItem(
                         itemId = itemId,
                         itemKind = BaseItemKind.fromName(itemKind),
-                        mediaSourceIndex = null,
                         startFromBeginning = startFromBeginning,
                     )
                 } catch (e: Exception) {
@@ -219,7 +234,112 @@ constructor(
             player.setMediaItems(mediaItems, 0, startPosition)
             player.prepare()
             player.play()
+            monitorConnection()
         }
+    }
+
+    private fun monitorConnection() {
+        connectionMonitor?.cancel()
+        connectionMonitor = viewModelScope.launch {
+            while (isActive) {
+                delay(2_000)
+                val item = currentPlayerItem() ?: continue
+                if (item.serverAddress == null) continue
+                val route = repository.getPlaybackConnection() ?: continue
+                if (!route.available) {
+                    interrupted = true
+                    attemptedRoute = null
+                    continue
+                }
+                val changed =
+                    item.serverAddress != route.address || item.maxBitrate != route.maxBitrate
+                if (changed || (interrupted && player.playbackState != Player.STATE_READY)) {
+                    recoverStream(item, route, forceCompatible = attemptedCompatibility)
+                }
+                interrupted = false
+            }
+        }
+    }
+
+    override fun onPlayerError(error: PlaybackException) {
+        val item = currentPlayerItem() ?: return
+        val route = repository.getPlaybackConnection()
+        if (item.serverAddress == null || route == null) {
+            showPlaybackError()
+            return
+        }
+        if (!route.available) {
+            interrupted = true
+            attemptedRoute = null
+            return
+        }
+
+        val code = error.errorCode
+        val compatibleError =
+            code in
+                PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED..PlaybackException
+                        .ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED ||
+                code in
+                    PlaybackException.ERROR_CODE_DECODER_INIT_FAILED..PlaybackException
+                            .ERROR_CODE_DECODING_FORMAT_UNSUPPORTED
+        val networkError =
+            code == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+                code == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ||
+                ((error.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode
+                    ?: 0) in 500..599
+        when {
+            route.address != item.serverAddress || route.maxBitrate != item.maxBitrate ->
+                recoverStream(item, route, forceCompatible = attemptedCompatibility)
+            compatibleError && !item.isTranscoded && !attemptedCompatibility ->
+                recoverStream(item, route, forceCompatible = true)
+            networkError && attemptedRoute != route ->
+                recoverStream(item, route, forceCompatible = attemptedCompatibility)
+            else -> showPlaybackError()
+        }
+    }
+
+    private fun recoverStream(
+        item: PlayerItem,
+        route: PlaybackConnection,
+        forceCompatible: Boolean,
+    ) {
+        if (streamRecovery?.isActive == true) return
+        if (attemptedRoute == route && (!forceCompatible || attemptedCompatibility)) return
+        attemptedRoute = route
+        attemptedCompatibility = forceCompatible
+        val position = player.currentPosition.takeIf { it >= 0 } ?: item.playbackPosition
+        val resumePlaying = player.playWhenReady
+        streamRecovery = viewModelScope.launch {
+            try {
+                val replacement = playlistManager.reconnect(item, route, forceCompatible)
+                if (currentPlayerItem() != item) return@launch
+                val index = items.indexOf(item)
+                if (index == -1) return@launch
+                val resumePosition =
+                    if (player.isPlaying) player.currentPosition.coerceAtLeast(0) else position
+                items[index] = replacement.copy(playbackPosition = resumePosition)
+                player.setMediaItems(items.map { it.toMediaItem() }, index, resumePosition)
+                player.prepare()
+                player.playWhenReady = resumePlaying
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.w(e, "Unable to reconnect playback")
+                showPlaybackError()
+            }
+        }
+    }
+
+    private fun currentPlayerItem(): PlayerItem? = items.firstOrNull {
+        it.itemId.toString() == player.currentMediaItem?.mediaId
+    }
+
+    private fun showPlaybackError() {
+        Toast.makeText(application, R.string.player_reconnect_failed, Toast.LENGTH_LONG).show()
+    }
+
+    private fun PlayerItem.toPlaybackSession(): PlaybackSession? = serverAddress?.let {
+        PlaybackSession(playSessionId, mediaSourceId, isTranscoded)
     }
 
     private fun PlayerItem.toMediaItem(): MediaItem {
@@ -238,6 +358,7 @@ constructor(
             MediaItem.Builder()
                 .setMediaId(itemId.toString())
                 .setUri(streamUrl)
+                .setMimeType(if (isTranscoded) MimeTypes.APPLICATION_M3U8 else null)
                 .setMediaMetadata(MediaMetadata.Builder().setTitle(name).build())
                 .setSubtitleConfigurations(mediaSubtitles)
                 .build()
@@ -248,6 +369,7 @@ constructor(
     @OptIn(DelicateCoroutinesApi::class)
     private fun releasePlayer() {
         val mediaId = player.currentMediaItem?.mediaId
+        val session = currentPlayerItem()?.toPlaybackSession()
         val position = player.currentPosition
         val duration = player.duration
         GlobalScope.launch {
@@ -259,6 +381,7 @@ constructor(
                         UUID.fromString(mediaId),
                         position.times(10000),
                         position.div(duration.toFloat()).times(100).toInt(),
+                        session,
                     )
                 }
             } catch (e: Exception) {
@@ -285,6 +408,7 @@ constructor(
                         itemId,
                         player.currentPosition.times(10000),
                         !player.isPlaying,
+                        currentPlayerItem()?.toPlaybackSession(),
                     )
                 } catch (e: Exception) {
                     Timber.e(e)
@@ -343,6 +467,13 @@ constructor(
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
         Timber.d("Playing MediaItem: ${mediaItem?.mediaId}")
         savedStateHandle["mediaItemIndex"] = player.currentMediaItemIndex
+        val itemId = currentPlayerItem()?.itemId
+        if (recoveryItemId == itemId) return
+        recoveryItemId = itemId
+        attemptedRoute = null
+        attemptedCompatibility = false
+        interrupted = false
+        if (player.playbackState == Player.STATE_READY) reportPlaybackStart()
         viewModelScope.launch {
             try {
                 items
@@ -366,8 +497,6 @@ constructor(
                                 fileLoaded = false,
                             )
                         }
-
-                        repository.postPlaybackStart(item.itemId)
 
                         if (segmentsSkipButton || segmentsAutoSkip) {
                             getSegments(item.itemId)
@@ -421,6 +550,7 @@ constructor(
                         UUID.fromString(mediaId),
                         position.times(10000),
                         position.div(duration.toFloat()).times(100).toInt(),
+                        currentPlayerItem()?.toPlaybackSession(),
                     )
                 } catch (e: Exception) {
                     Timber.e(e)
@@ -443,6 +573,7 @@ constructor(
             ExoPlayer.STATE_READY -> {
                 stateString = "ExoPlayer.STATE_READY     -"
                 _uiState.update { it.copy(fileLoaded = true) }
+                reportPlaybackStart()
             }
             ExoPlayer.STATE_ENDED -> {
                 stateString = "ExoPlayer.STATE_ENDED     -"
@@ -450,6 +581,22 @@ constructor(
             }
         }
         Timber.d("Changed player state to $stateString")
+    }
+
+    private fun reportPlaybackStart() {
+        val item = currentPlayerItem()
+        if (item != null && item != reportedItem) {
+            reportedItem = item
+            viewModelScope.launch {
+                try {
+                    repository.postPlaybackStart(item.itemId, item.toPlaybackSession())
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Timber.w(e, "Unable to report playback start")
+                }
+            }
+        }
     }
 
     override fun onCleared() {

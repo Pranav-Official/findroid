@@ -217,6 +217,7 @@ private fun MovieScreenLayout(
                         Spacer(Modifier.height(MaterialTheme.spacings.small))
                     }
                     ItemButtonsBar(
+                        showWatchLater = true,
                         item = movie,
                         downloaderState = downloaderState,
                         onPlayClick = { startFromBeginning ->

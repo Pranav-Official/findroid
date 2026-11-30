@@ -1,6 +1,8 @@
 package dev.jdtech.jellyfin.repository
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import androidx.paging.Pager
 import androidx.paging.PagingConfig
 import androidx.paging.PagingData
@@ -15,6 +17,9 @@ import dev.jdtech.jellyfin.models.FindroidSeason
 import dev.jdtech.jellyfin.models.FindroidSegment
 import dev.jdtech.jellyfin.models.FindroidShow
 import dev.jdtech.jellyfin.models.FindroidSource
+import dev.jdtech.jellyfin.models.FindroidSourceType
+import dev.jdtech.jellyfin.models.PlaybackConnection
+import dev.jdtech.jellyfin.models.PlaybackSession
 import dev.jdtech.jellyfin.models.SortBy
 import dev.jdtech.jellyfin.models.SortOrder
 import dev.jdtech.jellyfin.models.toFindroidCollection
@@ -28,18 +33,26 @@ import dev.jdtech.jellyfin.models.toFindroidShow
 import dev.jdtech.jellyfin.models.toFindroidSource
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import java.io.File
+import java.net.URI
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
+import org.jellyfin.sdk.api.client.extensions.mediaInfoApi
+import org.jellyfin.sdk.api.client.extensions.videoApi
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.DeviceOptionsDto
 import org.jellyfin.sdk.model.api.DeviceProfile
+import org.jellyfin.sdk.model.api.DirectPlayProfile
+import org.jellyfin.sdk.model.api.DlnaProfileType
+import org.jellyfin.sdk.model.api.EncodingContext
 import org.jellyfin.sdk.model.api.GeneralCommandType
 import org.jellyfin.sdk.model.api.ItemFields
 import org.jellyfin.sdk.model.api.ItemFilter
 import org.jellyfin.sdk.model.api.ItemSortBy
+import org.jellyfin.sdk.model.api.MediaProtocol
+import org.jellyfin.sdk.model.api.MediaStreamProtocol
 import org.jellyfin.sdk.model.api.MediaType
 import org.jellyfin.sdk.model.api.PlayMethod
 import org.jellyfin.sdk.model.api.PlaybackInfoDto
@@ -52,6 +65,7 @@ import org.jellyfin.sdk.model.api.RepeatMode
 import org.jellyfin.sdk.model.api.SortOrder as ItemSortOrder
 import org.jellyfin.sdk.model.api.SubtitleDeliveryMethod
 import org.jellyfin.sdk.model.api.SubtitleProfile
+import org.jellyfin.sdk.model.api.TranscodingProfile
 import org.jellyfin.sdk.model.api.UserConfiguration
 import timber.log.Timber
 
@@ -114,6 +128,22 @@ class JellyfinRepositoryImpl(
                 .getItem(itemId = itemId, userId = jellyfinApi.userId!!)
                 .content
                 .toFindroidItem(this@JellyfinRepositoryImpl)
+        }
+
+    override suspend fun getItemsByIds(ids: List<UUID>): List<FindroidItem> =
+        withContext(Dispatchers.IO) {
+            val userId = requireNotNull(jellyfinApi.userId)
+            val items =
+                ids.chunked(75)
+                    .flatMap { batch ->
+                        jellyfinApi.libraryApi
+                            .getItems(userId, ids = batch)
+                            .content
+                            .items
+                            .mapNotNull { it.toFindroidItem(this@JellyfinRepositoryImpl, database) }
+                    }
+                    .associateBy { it.id }
+            ids.mapNotNull(items::get)
         }
 
     override suspend fun getItems(
@@ -312,22 +342,8 @@ class JellyfinRepositoryImpl(
                         itemId,
                         PlaybackInfoDto(
                             userId = jellyfinApi.userId!!,
-                            deviceProfile =
-                                DeviceProfile(
-                                    name = "Direct play all",
-                                    maxStaticBitrate = 1_000_000_000,
-                                    maxStreamingBitrate = 1_000_000_000,
-                                    codecProfiles = emptyList(),
-                                    containerProfiles = emptyList(),
-                                    directPlayProfiles = emptyList(),
-                                    transcodingProfiles = emptyList(),
-                                    subtitleProfiles =
-                                        listOf(
-                                            SubtitleProfile("srt", SubtitleDeliveryMethod.EXTERNAL),
-                                            SubtitleProfile("ass", SubtitleDeliveryMethod.EXTERNAL),
-                                        ),
-                                ),
-                            maxStreamingBitrate = 1_000_000_000,
+                            deviceProfile = playbackProfile(null),
+                            maxStreamingBitrate = UNLIMITED_BITRATE,
                         ),
                     )
                     .content
@@ -337,6 +353,136 @@ class JellyfinRepositoryImpl(
             sources.addAll(database.getSources(itemId).map { it.toFindroidSource(database) })
             sources
         }
+
+    override fun getPlaybackConnection(): PlaybackConnection? {
+        val address = getBaseUrl().takeIf { it.isNotBlank() } ?: return null
+        val connectivity = context.getSystemService(ConnectivityManager::class.java)
+        val capabilities = connectivity?.getNetworkCapabilities(connectivity.activeNetwork)
+        val maxBitrate =
+            if (capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true)
+                appPreferences
+                    .getValue(appPreferences.mobileStreamingQuality)
+                    ?.toIntOrNull()
+                    ?.takeIf { it > 0 }
+            else null
+        return PlaybackConnection(address, maxBitrate, available = capabilities != null)
+    }
+
+    override suspend fun getPlaybackSource(
+        itemId: UUID,
+        connection: PlaybackConnection?,
+        mediaSourceId: String?,
+        forceCompatible: Boolean,
+    ): FindroidSource =
+        withContext(Dispatchers.IO) {
+            if (mediaSourceId == null && !forceCompatible) {
+                val downloaded =
+                    database.getSources(itemId).firstOrNull {
+                        it.type == FindroidSourceType.LOCAL &&
+                            File(it.path).isFile &&
+                            File(it.path).length() > 0
+                    }
+                if (downloaded != null) return@withContext downloaded.toFindroidSource(database)
+            }
+
+            val route = checkNotNull(connection)
+            val compatible = forceCompatible || route.maxBitrate != null
+            val api = jellyfinApi.createPlaybackClient(route.address)
+            val response =
+                api.mediaInfoApi
+                    .getPostedPlaybackInfo(
+                        itemId,
+                        PlaybackInfoDto(
+                            userId = requireNotNull(jellyfinApi.userId),
+                            mediaSourceId = mediaSourceId,
+                            deviceProfile = playbackProfile(route.maxBitrate, compatible),
+                            maxStreamingBitrate = route.maxBitrate ?: UNLIMITED_BITRATE,
+                            enableDirectPlay = !forceCompatible,
+                            enableDirectStream = !forceCompatible,
+                            enableTranscoding = compatible,
+                            allowVideoStreamCopy = !forceCompatible && route.maxBitrate == null,
+                            allowAudioStreamCopy = !compatible,
+                        ),
+                    )
+                    .content
+            val source =
+                checkNotNull(
+                    response.mediaSources.firstOrNull {
+                        mediaSourceId == null || it.id == mediaSourceId
+                    },
+                )
+            val sourceId = requireNotNull(source.id)
+            val needsStream =
+                forceCompatible ||
+                    (route.maxBitrate != null &&
+                        (!source.supportsDirectPlay ||
+                            (source.bitrate ?: Int.MAX_VALUE) > route.maxBitrate))
+            if (
+                needsStream &&
+                    source.transcodingUrl.isNullOrBlank() &&
+                    !forceCompatible &&
+                    source.supportsDirectPlay
+            ) {
+                return@withContext getPlaybackSource(
+                    itemId,
+                    route,
+                    sourceId,
+                    forceCompatible = true,
+                )
+            }
+            val path =
+                if (needsStream) {
+                    val relative = requireNotNull(source.transcodingUrl)
+                    val uri = URI(relative)
+                    require(!uri.isAbsolute && uri.rawAuthority == null)
+                    "${route.address.trimEnd('/')}/${relative.trimStart('/')}"
+                } else if (source.protocol == MediaProtocol.FILE) {
+                    api.videoApi.getVideoStreamUrl(itemId, static = true, mediaSourceId = sourceId)
+                } else {
+                    source.path.orEmpty()
+                }
+
+            check(path.isNotBlank())
+            source
+                .toFindroidSource(this@JellyfinRepositoryImpl, itemId)
+                .copy(
+                    path = path,
+                    playbackSession =
+                        PlaybackSession(response.playSessionId, sourceId, needsStream),
+                )
+        }
+
+    private fun playbackProfile(maxBitrate: Int?, compatible: Boolean = false): DeviceProfile =
+        DeviceProfile(
+            name = "Findroid",
+            maxStaticBitrate = UNLIMITED_BITRATE,
+            maxStreamingBitrate = maxBitrate ?: UNLIMITED_BITRATE,
+            codecProfiles = emptyList(),
+            containerProfiles = emptyList(),
+            directPlayProfiles =
+                if (compatible)
+                    listOf(DirectPlayProfile(container = "", type = DlnaProfileType.VIDEO))
+                else emptyList(),
+            transcodingProfiles =
+                if (compatible)
+                    listOf(
+                        TranscodingProfile(
+                            container = "ts",
+                            type = DlnaProfileType.VIDEO,
+                            videoCodec = "h264",
+                            audioCodec = "aac",
+                            protocol = MediaStreamProtocol.HLS,
+                            context = EncodingContext.STREAMING,
+                            conditions = emptyList(),
+                        ),
+                    )
+                else emptyList(),
+            subtitleProfiles =
+                listOf(
+                    SubtitleProfile("srt", SubtitleDeliveryMethod.EXTERNAL),
+                    SubtitleProfile("ass", SubtitleDeliveryMethod.EXTERNAL),
+                ),
+        )
 
     override suspend fun getStreamUrl(itemId: UUID, mediaSourceId: String): String =
         withContext(Dispatchers.IO) {
@@ -417,16 +563,20 @@ class JellyfinRepositoryImpl(
         }
     }
 
-    override suspend fun postPlaybackStart(itemId: UUID) {
+    override suspend fun postPlaybackStart(itemId: UUID, session: PlaybackSession?) {
         Timber.d("Sending start $itemId")
         withContext(Dispatchers.IO) {
             jellyfinApi.sessionApi.reportPlaybackStart(
                 PlaybackStartInfo(
                     itemId = itemId,
+                    playSessionId = session?.id,
+                    mediaSourceId = session?.mediaSourceId,
                     canSeek = true,
                     isPaused = false,
                     isMuted = false,
-                    playMethod = PlayMethod.DIRECT_PLAY,
+                    playMethod =
+                        if (session?.isTranscoded == true) PlayMethod.TRANSCODE
+                        else PlayMethod.DIRECT_PLAY,
                     repeatMode = RepeatMode.REPEAT_NONE,
                     playbackOrder = PlaybackOrder.DEFAULT,
                 ),
@@ -438,6 +588,7 @@ class JellyfinRepositoryImpl(
         itemId: UUID,
         positionTicks: Long,
         playedPercentage: Int,
+        session: PlaybackSession?,
     ) {
         Timber.d("Sending stop $itemId")
         withContext(Dispatchers.IO) {
@@ -459,6 +610,8 @@ class JellyfinRepositoryImpl(
                 jellyfinApi.sessionApi.reportPlaybackStopped(
                     PlaybackStopInfo(
                         itemId = itemId,
+                        playSessionId = session?.id,
+                        mediaSourceId = session?.mediaSourceId,
                         positionTicks = positionTicks,
                         failed = false,
                     ),
@@ -473,6 +626,7 @@ class JellyfinRepositoryImpl(
         itemId: UUID,
         positionTicks: Long,
         isPaused: Boolean,
+        session: PlaybackSession?,
     ) {
         Timber.d("Posting progress of $itemId, position: $positionTicks")
         withContext(Dispatchers.IO) {
@@ -481,10 +635,14 @@ class JellyfinRepositoryImpl(
                 jellyfinApi.sessionApi.reportPlaybackProgress(
                     PlaybackProgressInfo(
                         itemId = itemId,
+                        playSessionId = session?.id,
+                        mediaSourceId = session?.mediaSourceId,
                         canSeek = true,
                         isPaused = isPaused,
                         isMuted = false,
-                        playMethod = PlayMethod.DIRECT_PLAY,
+                        playMethod =
+                            if (session?.isTranscoded == true) PlayMethod.TRANSCODE
+                            else PlayMethod.DIRECT_PLAY,
                         repeatMode = RepeatMode.REPEAT_NONE,
                         playbackOrder = PlaybackOrder.DEFAULT,
                         positionTicks = positionTicks,
@@ -574,5 +732,9 @@ class JellyfinRepositoryImpl(
 
     override fun getUserId(): UUID {
         return jellyfinApi.userId!!
+    }
+
+    private companion object {
+        const val UNLIMITED_BITRATE = 1_000_000_000
     }
 }

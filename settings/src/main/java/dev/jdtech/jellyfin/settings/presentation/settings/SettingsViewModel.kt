@@ -281,6 +281,19 @@ class SettingsViewModel @Inject constructor(private val appPreferences: AppPrefe
                                                     options = R.array.player_backends,
                                                     optionValues = R.array.player_backends,
                                                 ),
+                                                PreferenceSelect(
+                                                    nameStringResource =
+                                                        R.string.mobile_streaming_quality,
+                                                    descriptionStringRes =
+                                                        R.string.mobile_streaming_quality_summary,
+                                                    supportedDeviceTypes = listOf(DeviceType.PHONE),
+                                                    backendPreference =
+                                                        appPreferences.mobileStreamingQuality,
+                                                    options =
+                                                        R.array.mobile_streaming_quality_labels,
+                                                    optionValues =
+                                                        R.array.mobile_streaming_quality_values,
+                                                ),
                                                 PreferenceCategory(
                                                     nameStringResource = R.string.mpv_options,
                                                     onClick = {

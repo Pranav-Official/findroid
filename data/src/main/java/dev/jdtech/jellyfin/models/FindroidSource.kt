@@ -15,6 +15,7 @@ data class FindroidSource(
     val size: Long,
     val mediaStreams: List<FindroidMediaStream>,
     val downloadId: Long? = null,
+    val playbackSession: PlaybackSession? = null,
 )
 
 suspend fun MediaSourceInfo.toFindroidSource(
