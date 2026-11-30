@@ -185,12 +185,16 @@ impl App {
         format!("{}/offline/{}/{id}", self.proxy, p.id)
     }
 
-    pub fn auth(&self) -> String {
-        format!(
+    pub fn auth(&self, token: Option<&str>) -> String {
+        let mut auth = format!(
             r#"MediaBrowser Client="Findroid", Device="Desktop", DeviceId="{}", Version="{}""#,
             self.device,
             env!("CARGO_PKG_VERSION")
-        )
+        );
+        if let Some(token) = token {
+            auth.push_str(&format!(r#", Token="{token}""#));
+        }
+        auth
     }
 }
 

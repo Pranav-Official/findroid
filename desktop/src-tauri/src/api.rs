@@ -2,7 +2,7 @@ use crate::state::{
     item_id, media_path, server_path, server_url, validate_id, App, Preferences, Profile,
     QuickConnect, Result,
 };
-use reqwest::{Method, RequestBuilder, Response};
+use reqwest::{header::AUTHORIZATION, Method, RequestBuilder, Response};
 use serde_json::{json, Value};
 use tauri::State;
 use uuid::Uuid;
@@ -14,8 +14,7 @@ impl App {
         Ok(self
             .client
             .request(method, server_path(&p.server, path)?)
-            .header("X-Emby-Authorization", self.auth())
-            .header("X-Emby-Token", &p.token))
+            .header(AUTHORIZATION, self.auth(Some(&p.token))))
     }
 
     pub async fn get(&self, p: &Profile, path: &str, query: &[(&str, &str)]) -> Result<Value> {
@@ -124,7 +123,7 @@ pub async fn sign_in(
     let data: Value = checked(
         app.client
             .post(server_path(&server, "Users/AuthenticateByName")?)
-            .header("X-Emby-Authorization", app.auth())
+            .header(AUTHORIZATION, app.auth(None))
             .json(&json!({"Username":username.trim(),"Pw":password})),
     )
     .await?
@@ -193,13 +192,23 @@ fn store_account(app: &App, server: String, server_name: String, data: Value) ->
 pub async fn start_quick_connect(app: State<'_, App>, address: String) -> Result<Value> {
     let server = server_url(&address)?.to_string();
     let server_name = server_info(&app, &server).await?;
+    let enabled: bool = checked(
+        app.client
+            .get(server_path(&server, "QuickConnect/Enabled")?),
+    )
+    .await?
+    .json()
+    .await
+    .map_err(|_| "Jellyfin returned an invalid Quick Connect status.")?;
+    if !enabled {
+        return Err("Quick Connect is turned off on this Jellyfin server.".into());
+    }
     let result: Value = checked(
         app.client
             .post(server_path(&server, "QuickConnect/Initiate")?)
-            .header("X-Emby-Authorization", app.auth()),
+            .header(AUTHORIZATION, app.auth(None)),
     )
-    .await
-    .map_err(|_| "Quick Connect is unavailable. Check that it’s enabled on this server.")?
+    .await?
     .json()
     .await
     .map_err(|_| "Jellyfin returned an invalid Quick Connect response.")?;
@@ -253,7 +262,7 @@ pub async fn poll_quick_connect(app: State<'_, App>, id: String) -> Result<Optio
                 &request.server,
                 "Users/AuthenticateWithQuickConnect",
             )?)
-            .header("X-Emby-Authorization", app.auth())
+            .header(AUTHORIZATION, app.auth(None))
             .json(&json!({"Secret":request.secret})),
     )
     .await?
