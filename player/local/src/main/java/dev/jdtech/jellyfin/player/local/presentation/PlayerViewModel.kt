@@ -88,7 +88,12 @@ constructor(
         val currentTrickplay: Trickplay?,
         val currentChapters: List<PlayerChapter>,
         val fileLoaded: Boolean,
+        val canChangeStreamingQuality: Boolean = false,
+        val isChangingStreamingQuality: Boolean = false,
     )
+
+    val streamingBitrateOverride: Int?
+        get() = playlistManager.streamingBitrateOverride
 
     private var connectionMonitor: Job? = null
     private var streamRecovery: Job? = null
@@ -119,6 +124,7 @@ constructor(
     var isInPictureInPictureMode: Boolean = false
 
     init {
+        playlistManager.streamingBitrateOverride = savedStateHandle["streamingBitrateOverride"]
         segmentsSkipButton = appPreferences.getValue(appPreferences.playerMediaSegmentsSkipButton)
         segmentsSkipButtonTypes =
             appPreferences.getValue(appPreferences.playerMediaSegmentsSkipButtonType)
@@ -245,7 +251,7 @@ constructor(
                 delay(2_000)
                 val item = currentPlayerItem() ?: continue
                 if (item.serverAddress == null) continue
-                val route = repository.getPlaybackConnection() ?: continue
+                val route = playlistManager.getPlaybackConnection() ?: continue
                 if (!route.available) {
                     interrupted = true
                     attemptedRoute = null
@@ -263,7 +269,7 @@ constructor(
 
     override fun onPlayerError(error: PlaybackException) {
         val item = currentPlayerItem() ?: return
-        val route = repository.getPlaybackConnection()
+        val route = playlistManager.getPlaybackConnection()
         if (item.serverAddress == null || route == null) {
             showPlaybackError()
             return
@@ -298,15 +304,46 @@ constructor(
         }
     }
 
+    fun selectStreamingQuality(bitrateOverride: Int?) {
+        val item = currentPlayerItem() ?: return
+        if (item.serverAddress == null || streamRecovery?.isActive == true) return
+        if (bitrateOverride == streamingBitrateOverride) return
+
+        val connection = playlistManager.getPlaybackConnection(bitrateOverride)
+        if (connection == null || !connection.available) {
+            showPlaybackError()
+            return
+        }
+
+        if (connection.address == item.serverAddress && connection.maxBitrate == item.maxBitrate) {
+            saveStreamingQuality(bitrateOverride)
+            return
+        }
+
+        recoverStream(item, connection, forceCompatible = attemptedCompatibility) {
+            saveStreamingQuality(bitrateOverride)
+        }
+    }
+
+    private fun saveStreamingQuality(bitrateOverride: Int?) {
+        playlistManager.streamingBitrateOverride = bitrateOverride
+        savedStateHandle["streamingBitrateOverride"] = bitrateOverride
+    }
+
     private fun recoverStream(
         item: PlayerItem,
         route: PlaybackConnection,
         forceCompatible: Boolean,
+        onQualityApplied: (() -> Unit)? = null,
     ) {
         if (streamRecovery?.isActive == true) return
-        if (attemptedRoute == route && (!forceCompatible || attemptedCompatibility)) return
-        attemptedRoute = route
-        attemptedCompatibility = forceCompatible
+        if (onQualityApplied != null) {
+            _uiState.update { it.copy(isChangingStreamingQuality = true) }
+        } else {
+            if (attemptedRoute == route && (!forceCompatible || attemptedCompatibility)) return
+            attemptedRoute = route
+            attemptedCompatibility = forceCompatible
+        }
         val position = player.currentPosition.takeIf { it >= 0 } ?: item.playbackPosition
         val resumePlaying = player.playWhenReady
         streamRecovery = viewModelScope.launch {
@@ -316,16 +353,33 @@ constructor(
                 val index = items.indexOf(item)
                 if (index == -1) return@launch
                 val resumePosition =
-                    if (player.isPlaying) player.currentPosition.coerceAtLeast(0) else position
+                    if (player.playerError != null) position
+                    else player.currentPosition.takeIf { it >= 0 } ?: position
+                val shouldPlay =
+                    player.playWhenReady || (player.playerError != null && resumePlaying)
+                if (onQualityApplied != null) {
+                    onQualityApplied()
+                    attemptedRoute = null
+                }
                 items[index] = replacement.copy(playbackPosition = resumePosition)
                 player.setMediaItems(items.map { it.toMediaItem() }, index, resumePosition)
                 player.prepare()
-                player.playWhenReady = resumePlaying
+                player.playWhenReady = shouldPlay
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Timber.w(e, "Unable to reconnect playback")
-                showPlaybackError()
+                if (onQualityApplied == null) showPlaybackError()
+                else
+                    Toast.makeText(
+                            application,
+                            R.string.player_quality_change_failed,
+                            Toast.LENGTH_LONG,
+                        )
+                        .show()
+            } finally {
+                if (onQualityApplied != null)
+                    _uiState.update { it.copy(isChangingStreamingQuality = false) }
             }
         }
     }
@@ -467,7 +521,9 @@ constructor(
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
         Timber.d("Playing MediaItem: ${mediaItem?.mediaId}")
         savedStateHandle["mediaItemIndex"] = player.currentMediaItemIndex
-        val itemId = currentPlayerItem()?.itemId
+        val item = currentPlayerItem()
+        _uiState.update { it.copy(canChangeStreamingQuality = item?.serverAddress != null) }
+        val itemId = item?.itemId
         if (recoveryItemId == itemId) return
         recoveryItemId = itemId
         attemptedRoute = null

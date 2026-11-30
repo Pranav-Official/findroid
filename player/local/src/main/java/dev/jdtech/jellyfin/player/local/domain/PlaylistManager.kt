@@ -28,6 +28,16 @@ class PlaylistManager @Inject internal constructor(private val repository: Jelly
     private val playerItems: MutableList<PlayerItem> = mutableListOf()
     var currentItemIndex: Int = 0
 
+    var streamingBitrateOverride: Int? = null
+
+    fun getPlaybackConnection(
+        bitrateOverride: Int? = streamingBitrateOverride,
+    ): PlaybackConnection? {
+        val connection = repository.getPlaybackConnection() ?: return null
+        return if (bitrateOverride == null) connection
+        else connection.copy(maxBitrate = bitrateOverride.takeIf { it > 0 })
+    }
+
     suspend fun getInitialItem(
         itemId: UUID,
         itemKind: BaseItemKind,
@@ -217,7 +227,7 @@ class PlaylistManager @Inject internal constructor(private val repository: Jelly
     }
 
     private suspend fun FindroidItem.toPlayerItem(playbackPosition: Long): PlayerItem {
-        val connection = repository.getPlaybackConnection()
+        val connection = getPlaybackConnection()
         val mediaSource = repository.getPlaybackSource(id, connection)
         val trickplayInfo =
             (this as? FindroidSources)?.trickplayInfo?.get(mediaSource.id)?.let {

@@ -105,6 +105,19 @@
                 android:layout_height="0dp" />
 
             <ImageButton
+                android:id="@+id/btn_quality"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="end"
+                android:background="@drawable/transparent_circle_background"
+                android:contentDescription="@string/player_quality"
+                android:padding="16dp"
+                android:src="@drawable/ic_settings"
+                android:tooltipText="@string/player_quality"
+                android:visibility="gone"
+                app:tint="@android:color/white" />
+
+            <ImageButton
                 android:id="@+id/btn_audio_track"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
