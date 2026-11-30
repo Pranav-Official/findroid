@@ -12,6 +12,7 @@ pub type Result<T> = std::result::Result<T, String>;
 #[derive(Clone)]
 pub struct App {
     pub client: Client,
+    pub seerr_reads: Arc<crate::seerr::ReadCache>,
     pub root: PathBuf,
     pub device: String,
     pub proxy: String,

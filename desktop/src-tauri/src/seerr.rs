@@ -4,8 +4,13 @@ use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
 use reqwest::{header, Method, RequestBuilder, Response};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::{
+    collections::{BTreeMap, VecDeque},
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
 use tauri::State;
+use tokio::sync::OnceCell;
 
 #[derive(Clone, Deserialize, Serialize)]
 pub struct Connection {
@@ -75,6 +80,10 @@ async fn send(request: RequestBuilder, signing_in: bool) -> Result<Response> {
         .send()
         .await
         .map_err(|_| "Could not reach Seerr. Check its address and connection.")?;
+    checked(response, signing_in).await
+}
+
+async fn checked(response: Response, signing_in: bool) -> Result<Response> {
     let status = response.status().as_u16();
     match status {
         200..=201 | 203..=299 => Ok(response),
@@ -127,26 +136,135 @@ fn query_path(path: &str, pairs: &[(&str, &str)]) -> String {
     format!("{path}?{query}")
 }
 
+#[derive(PartialEq, Eq)]
+struct ReadKey {
+    address: String,
+    user: u64,
+    session: String,
+    path: String,
+}
+
+impl ReadKey {
+    fn matches(&self, connection: &Connection) -> bool {
+        self.address == connection.address
+            && self.user == connection.user_id
+            && Some(&self.session) == connection.cookies.get("connect.sid")
+    }
+}
+
+type SavedRead = Arc<OnceCell<(Instant, Result<Value>)>>;
+
+#[derive(Default)]
+pub struct ReadCache(Mutex<VecDeque<(ReadKey, SavedRead)>>);
+
+impl ReadCache {
+    fn entry(&self, key: ReadKey, ttl: Duration) -> SavedRead {
+        let mut reads = self.0.lock().unwrap();
+        if let Some(index) = reads.iter().position(|(saved, _)| *saved == key) {
+            let (key, entry) = reads.remove(index).unwrap();
+            if entry
+                .get()
+                .is_none_or(|(time, result)| result.is_ok() && time.elapsed() < ttl)
+            {
+                reads.push_back((key, entry.clone()));
+                return entry;
+            }
+        }
+        if reads.len() >= 100 {
+            reads.pop_front();
+        }
+        let entry = Arc::new(OnceCell::new());
+        reads.push_back((key, entry.clone()));
+        entry
+    }
+
+    fn clear(&self, connection: &Connection) {
+        self.0
+            .lock()
+            .unwrap()
+            .retain(|(key, _)| !key.matches(connection));
+    }
+}
+
 async fn get(
     app: &App,
     connection: &Connection,
     path: &str,
     query: &[(&str, &str)],
 ) -> Result<Value> {
-    read(
-        send(
-            request(
-                app,
-                &connection.address,
-                &connection.cookies,
-                Method::GET,
-                &query_path(path, query),
-            )?,
-            false,
-        )
-        .await?,
-    )
-    .await
+    let route = query_path(path, query);
+    let ttl = Duration::from_secs(match path {
+        "request" | "auth/me" => 30,
+        _ => 120,
+    });
+    let Some(session) = connection.cookies.get("connect.sid") else {
+        return read_with_retry(app, connection, &route).await;
+    };
+    let entry = app.seerr_reads.entry(
+        ReadKey {
+            address: connection.address.clone(),
+            user: connection.user_id,
+            session: session.clone(),
+            path: route.clone(),
+        },
+        ttl,
+    );
+    let (_, result) = entry
+        .get_or_init(|| async {
+            let result = read_with_retry(app, connection, &route).await;
+            (Instant::now(), result)
+        })
+        .await;
+    result.clone()
+}
+
+async fn read_with_retry(app: &App, connection: &Connection, route: &str) -> Result<Value> {
+    // A read can be repeated safely. Login and request submission use send() directly.
+    let deadline = Instant::now() + Duration::from_secs(22);
+    for attempt in 0..=2 {
+        if attempt > 0 {
+            tokio::time::sleep(Duration::from_millis(if attempt == 1 { 300 } else { 900 })).await;
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err("Seerr took too long to respond.".into());
+        }
+        let response = request(
+            app,
+            &connection.address,
+            &connection.cookies,
+            Method::GET,
+            route,
+        )?
+        .timeout(remaining)
+        .send()
+        .await;
+        let response = match response {
+            Ok(response) => response,
+            Err(error)
+                if attempt < 2
+                    && (error.is_connect() || error.is_timeout() || error.is_request()) =>
+            {
+                continue
+            }
+            Err(_) => return Err("Could not reach Seerr. Check its address and connection.".into()),
+        };
+        if attempt < 2 && matches!(response.status().as_u16(), 408 | 500 | 502 | 503 | 504) {
+            continue;
+        }
+        let response = checked(response, false).await?;
+        match response.bytes().await {
+            Ok(bytes) => {
+                return serde_json::from_slice(&bytes)
+                    .map_err(|_| "Seerr returned an unreadable response.".into())
+            }
+            Err(error) if attempt < 2 && (error.is_timeout() || error.is_body()) => continue,
+            Err(_) => {
+                return Err("Could not finish reading from Seerr. Check its connection.".into())
+            }
+        }
+    }
+    unreachable!("the final read attempt must return a result")
 }
 
 fn connected(app: &App) -> Result<Connection> {
@@ -238,6 +356,9 @@ pub async fn seerr_connect(
         p.seerr = Some(connection.clone());
         Ok(())
     })?;
+    if let Some(previous) = profile.seerr {
+        app.seerr_reads.clear(&previous);
+    }
     Ok(connection.summary())
 }
 
@@ -249,6 +370,7 @@ pub async fn seerr_disconnect(app: State<'_, App>) -> Result<()> {
         Ok(())
     })?;
     if let Some(connection) = profile.seerr {
+        app.seerr_reads.clear(&connection);
         if let Ok(request) = request(
             &app,
             &connection.address,
@@ -410,21 +532,21 @@ pub async fn seerr_request(
             json!("all")
         };
     }
-    let receipt = read(
-        send(
-            request(
-                &app,
-                &connection.address,
-                &connection.cookies,
-                Method::POST,
-                "request",
-            )?
-            .json(&body),
-            false,
-        )
-        .await?,
+    let response = send(
+        request(
+            &app,
+            &connection.address,
+            &connection.cookies,
+            Method::POST,
+            "request",
+        )?
+        .json(&body),
+        false,
     )
-    .await?;
+    .await;
+    // A failed response can still follow a successful creation on the server.
+    app.seerr_reads.clear(&connection);
+    let receipt = read(response?).await?;
     if receipt["id"].as_u64().is_none() {
         return Err(
             "Seerr did not confirm this request. Check My requests before retrying.".into(),

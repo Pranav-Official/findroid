@@ -1,16 +1,26 @@
 package dev.jdtech.jellyfin.presentation.seerr
 
 import android.content.Context
+import android.os.SystemClock
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.EOFException
 import java.io.IOException
+import java.io.InterruptedIOException
+import java.net.SocketException
 import java.net.URLEncoder
+import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -91,6 +101,7 @@ private val allowedCookies = setOf("connect.sid", "_csrf", "XSRF-TOKEN")
 @Singleton
 internal class SeerrClient @Inject constructor(@ApplicationContext context: Context) {
     private val preferences = context.getSharedPreferences("findroid_seerr", Context.MODE_PRIVATE)
+    private val reads = SeerrReadCache()
     private val http =
         OkHttpClient.Builder()
             .callTimeout(20, TimeUnit.SECONDS)
@@ -188,7 +199,9 @@ internal class SeerrClient @Inject constructor(@ApplicationContext context: Cont
     }
 
     suspend fun disconnect(profile: String, connection: SeerrConnection) {
+        saved(profile)?.let(reads::clear)
         preferences.edit().remove(profile).apply()
+        reads.clear(connection)
         try {
             fetch(
                 connection.address,
@@ -294,7 +307,13 @@ internal class SeerrClient @Inject constructor(@ApplicationContext context: Cont
             require(!connection.partial || seasons.isNotEmpty()) { "Select at least one season." }
             body.put("seasons", if (connection.partial) JSONArray(seasons) else "all")
         }
-        val receipt = fetch(connection.address, connection.cookies, "request", body = body)
+        val receipt =
+            try {
+                fetch(connection.address, connection.cookies, "request", body = body)
+            } finally {
+                // The server may have created the request before the connection failed.
+                reads.clear(connection)
+            }
         if (receipt.optInt("id") <= 0) {
             throw IOException(
                 "Seerr did not confirm this request. Check My requests before retrying.",
@@ -386,70 +405,169 @@ internal class SeerrClient @Inject constructor(@ApplicationContext context: Cont
         signingIn: Boolean = false,
         timeout: Int = 20,
         decode: (String) -> T,
-    ): T =
-        withContext(Dispatchers.IO) {
-            val url =
-                address.toHttpUrlOrNull()?.newBuilder()?.addPathSegments("api/v1/$route")
-                    ?: throw IOException("Enter a valid Seerr address.")
-            query.forEach { (key, value) ->
-                // Seerr requires escaped query values and rejects "+" for spaces.
-                val encoded =
-                    URLEncoder.encode(value, "UTF-8").replace("+", "%20").replace("*", "%2A")
-                url.addEncodedQueryParameter(key, encoded)
+    ): T {
+        val url =
+            address.toHttpUrlOrNull()?.newBuilder()?.addPathSegments("api/v1/$route")
+                ?: throw IOException("Enter a valid Seerr address.")
+        query.forEach { (key, value) ->
+            // Seerr requires escaped query values and rejects "+" for spaces.
+            val encoded = URLEncoder.encode(value, "UTF-8").replace("+", "%20").replace("*", "%2A")
+            url.addEncodedQueryParameter(key, encoded)
+        }
+        val builder = Request.Builder().url(url.build()).header("Accept", "application/json")
+        if (cookies.isNotEmpty()) {
+            builder.header(
+                "Cookie",
+                cookies.entries.joinToString("; ") { (key, value) -> "$key=$value" },
+            )
+        }
+        cookies["XSRF-TOKEN"]?.let { builder.header("X-XSRF-TOKEN", it) }
+        body?.let { builder.post(it.toString().toRequestBody("application/json".toMediaType())) }
+        val request = builder.build()
+        val session = cookies["connect.sid"]
+        val raw =
+            if (body == null && !signingIn && collect == null && session != null) {
+                val key = ReadKey(address, session, request.url.toString())
+                val ttl = if (route in setOf("request", "auth/me")) 30_000L else 120_000L
+                reads.get(key, ttl) { readWithRetry(request).also { decodeResponse(it, decode) } }
+            } else {
+                withContext(Dispatchers.IO) {
+                    execute(request, timeout * 1_000L, signingIn, collect)
+                }
             }
-            val request = Request.Builder().url(url.build()).header("Accept", "application/json")
-            if (cookies.isNotEmpty())
-                request.header(
-                    "Cookie",
-                    cookies.entries.joinToString("; ") { (key, value) -> "$key=$value" },
-                )
-            cookies["XSRF-TOKEN"]?.let { request.header("X-XSRF-TOKEN", it) }
-            body?.let {
-                request.post(it.toString().toRequestBody("application/json".toMediaType()))
-            }
-            val call = http.newCall(request.build())
-            call.timeout().timeout(timeout.toLong(), TimeUnit.SECONDS)
-            val response =
-                try {
-                    call.execute()
-                } catch (_: IOException) {
-                    throw IOException("Could not reach Seerr. Check its address and connection.")
-                }
-            response.use {
-                val responseBody = it.body.string()
-                if (!it.isSuccessful || it.code == 202) {
-                    val error =
-                        when (it.code) {
-                            401 ->
-                                if (signingIn)
-                                    "Seerr rejected the sign-in. Check your account and password."
-                                else "Your Seerr session expired. Sign in again from Connection."
-                            403 ->
-                                if (signingIn) "This account cannot sign in to Seerr."
-                                else
-                                    responseMessage(responseBody)
-                                        ?: "Seerr denied this action. Check your account permissions."
-                            202,
-                            400,
-                            409,
-                            429 -> responseMessage(responseBody)
-                            else -> null
-                        }
-                    throw IOException(error ?: "Seerr returned HTTP ${it.code}.")
-                }
-                if (collect != null) {
-                    it.headers("Set-Cookie").forEach { cookie ->
-                        val pair = cookie.substringBefore(';').split('=', limit = 2)
-                        if (pair.size == 2 && pair[0] in allowedCookies) {
-                            if (pair[1].isEmpty()) collect.remove(pair[0])
-                            else collect[pair[0]] = pair[1]
-                        }
-                    }
-                }
-                runCatching { decode(responseBody) }
-                    .getOrElse { throw IOException("Seerr returned an unreadable response.") }
+        return decodeResponse(raw, decode)
+    }
+
+    private suspend fun readWithRetry(request: Request): String {
+        // Repeating a read is safe. Sign-in and media requests are never retried here.
+        val deadline = SystemClock.elapsedRealtime() + 22_000L
+        for (attempt in 0..2) {
+            if (attempt > 0) delay(if (attempt == 1) 300L else 900L)
+            val remaining = deadline - SystemClock.elapsedRealtime()
+            if (remaining <= 0) throw IOException("Seerr took too long to respond.")
+            try {
+                return execute(request, timeoutMillis = remaining)
+            } catch (error: IOException) {
+                val cause = error.cause
+                val transient =
+                    (error is SeerrHttpError && error.status in setOf(408, 500, 502, 503, 504)) ||
+                        cause is SocketException ||
+                        cause is InterruptedIOException ||
+                        cause is UnknownHostException ||
+                        cause is EOFException
+                if (attempt == 2 || !transient) throw error
             }
         }
+        error("The final read attempt must return a result.")
+    }
+
+    private fun execute(
+        request: Request,
+        timeoutMillis: Long,
+        signingIn: Boolean = false,
+        collect: MutableMap<String, String>? = null,
+    ): String {
+        val call = http.newCall(request)
+        call.timeout().timeout(timeoutMillis, TimeUnit.MILLISECONDS)
+        val response =
+            try {
+                call.execute()
+            } catch (error: IOException) {
+                throw IOException("Could not reach Seerr. Check its address and connection.", error)
+            }
+        response.use {
+            val raw =
+                try {
+                    it.body.string()
+                } catch (error: IOException) {
+                    throw IOException(
+                        "Could not finish reading from Seerr. Check its connection.",
+                        error,
+                    )
+                }
+            if (!it.isSuccessful || it.code == 202) {
+                val error =
+                    when (it.code) {
+                        401 ->
+                            if (signingIn)
+                                "Seerr rejected the sign-in. Check your account and password."
+                            else "Your Seerr session expired. Sign in again from Connection."
+                        403 ->
+                            if (signingIn) "This account cannot sign in to Seerr."
+                            else
+                                responseMessage(raw)
+                                    ?: "Seerr denied this action. Check your account permissions."
+                        202,
+                        400,
+                        409,
+                        429 -> responseMessage(raw)
+                        else -> null
+                    }
+                throw SeerrHttpError(it.code, error ?: "Seerr returned HTTP ${it.code}.")
+            }
+            if (collect != null) {
+                it.headers("Set-Cookie").forEach { cookie ->
+                    val pair = cookie.substringBefore(';').split('=', limit = 2)
+                    if (pair.size == 2 && pair[0] in allowedCookies) {
+                        if (pair[1].isEmpty()) collect.remove(pair[0])
+                        else collect[pair[0]] = pair[1]
+                    }
+                }
+            }
+            return raw
+        }
+    }
+
+    private fun <T> decodeResponse(raw: String, decode: (String) -> T): T = runCatching {
+        decode(raw)
+    }
+        .getOrElse { throw IOException("Seerr returned an unreadable response.") }
+}
+
+private class SeerrHttpError(val status: Int, message: String) : IOException(message)
+
+private data class ReadKey(val address: String, val session: String, val path: String) {
+    override fun toString(): String = "Seerr read"
+}
+
+private class SeerrReadCache {
+    private class Entry(val response: Deferred<String>, var expiresAt: Long = Long.MAX_VALUE)
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val reads = LinkedHashMap<ReadKey, Entry>(16, 0.75f, true)
+
+    suspend fun get(key: ReadKey, ttl: Long, read: suspend () -> String): String {
+        val response =
+            synchronized(reads) {
+                val cached = reads[key]
+                if (cached != null && SystemClock.elapsedRealtime() < cached.expiresAt) {
+                    cached.response
+                } else {
+                    val pending = scope.async(start = CoroutineStart.LAZY) { read() }
+                    val entry = Entry(pending)
+                    reads[key] = entry
+                    if (reads.size > 100) reads.remove(reads.keys.first())
+                    pending.invokeOnCompletion { failure ->
+                        synchronized(reads) {
+                            if (reads[key] === entry) {
+                                if (failure == null)
+                                    entry.expiresAt = SystemClock.elapsedRealtime() + ttl
+                                else reads.remove(key)
+                            }
+                        }
+                    }
+                    pending
+                }
+            }
+        return response.await()
+    }
+
+    fun clear(connection: SeerrConnection) {
+        val session = connection.cookies["connect.sid"]
+        synchronized(reads) {
+            reads.keys.removeAll { it.address == connection.address && it.session == session }
+        }
+    }
 }
 
 private fun responseMessage(body: String): String? = runCatching {

@@ -70,6 +70,7 @@ fn main() {
             listener.set_nonblocking(true)?;
             let key = Uuid::new_v4().simple().to_string();
             let app = App {
+                seerr_reads: Arc::default(),
                 client: reqwest::Client::builder()
                     .connect_timeout(Duration::from_secs(8))
                     .read_timeout(Duration::from_secs(25))
