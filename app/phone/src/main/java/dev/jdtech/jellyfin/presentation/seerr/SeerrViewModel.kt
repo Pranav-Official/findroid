@@ -80,12 +80,28 @@ constructor(
         if (!open) load()
     }
 
-    fun connect(address: String, account: String, password: String, local: Boolean) {
+    fun connect(
+        address: String,
+        account: String,
+        password: String,
+        local: Boolean,
+        follow: Boolean,
+        port: Int,
+    ) {
         val key = profile ?: return
         if (_state.value.busy) return
         run {
-            val connection = client.connect(key, address, account, password, local)
+            val connection = client.connect(key, address, account, password, local, follow, port)
             _state.value = SeerrState(ready = true, connection = connection)
+            load()
+        }
+    }
+
+    fun configureAddress(follow: Boolean, port: Int, address: String) {
+        val key = profile ?: return
+        run {
+            val connection = client.configure(key, follow, port, address)
+            _state.update { it.copy(connection = connection, configuring = false) }
             load()
         }
     }

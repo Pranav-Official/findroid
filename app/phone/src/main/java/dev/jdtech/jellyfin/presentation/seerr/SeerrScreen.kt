@@ -48,6 +48,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -112,6 +113,7 @@ internal fun SeerrScreen(viewModel: SeerrViewModel = hiltViewModel()) {
                     busy = state.busy,
                     error = state.error,
                     connect = viewModel::connect,
+                    saveAddress = viewModel::configureAddress,
                     disconnect = viewModel::disconnect,
                 )
             }
@@ -358,11 +360,17 @@ private fun SeerrSetup(
     onBack: (() -> Unit)?,
     busy: Boolean,
     error: String,
-    connect: (String, String, String, Boolean) -> Unit,
+    connect: (String, String, String, Boolean, Boolean, Int) -> Unit,
+    saveAddress: (Boolean, Int, String) -> Unit,
     disconnect: () -> Unit,
 ) {
     var address by
         rememberSaveable(connection?.address) { mutableStateOf(connection?.address.orEmpty()) }
+    var follow by
+        rememberSaveable(connection) { mutableStateOf(connection?.followJellyfin ?: false) }
+    var port by
+        rememberSaveable(connection) { mutableStateOf((connection?.port ?: 5055).toString()) }
+    val validPort = port.toIntOrNull()?.takeIf { it in 1..65535 }
     var account by rememberSaveable { mutableStateOf("") }
     val password = remember { TextFieldState() }
     var local by rememberSaveable { mutableStateOf(false) }
@@ -403,7 +411,34 @@ private fun SeerrSetup(
                 if (!fields) Text(connection.address, style = MaterialTheme.typography.bodySmall)
             }
         }
-        if (fields) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    stringResource(R.string.seerr_follow_jellyfin),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Text(
+                    stringResource(R.string.seerr_follow_help),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            Switch(checked = follow, onCheckedChange = { follow = it }, enabled = !busy)
+        }
+        if (follow) {
+            OutlinedTextField(
+                port,
+                { port = it },
+                Modifier.fillMaxWidth(),
+                enabled = !busy,
+                label = { Text(stringResource(R.string.seerr_port)) },
+                singleLine = true,
+                isError = validPort == null,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            )
+        } else {
             OutlinedTextField(
                 address,
                 { address = it },
@@ -416,6 +451,8 @@ private fun SeerrSetup(
                 keyboardOptions =
                     KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
             )
+        }
+        if (fields) {
             Row(
                 Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -471,12 +508,19 @@ private fun SeerrSetup(
             )
             Button(
                 onClick = {
-                    connect(address, account, password.text.toString(), local)
+                    connect(
+                        address,
+                        account,
+                        password.text.toString(),
+                        local,
+                        follow,
+                        validPort ?: 5055,
+                    )
                     password.clearText()
                 },
                 enabled =
                     !busy &&
-                        address.isNotBlank() &&
+                        (if (follow) validPort != null else address.isNotBlank()) &&
                         account.isNotBlank() &&
                         (password.text.isNotEmpty() || !local),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
@@ -486,6 +530,12 @@ private fun SeerrSetup(
                 )
             }
         } else {
+            Button(
+                onClick = { saveAddress(follow, validPort ?: 5055, address) },
+                enabled = !busy && (!follow || validPort != null),
+            ) {
+                Text(stringResource(R.string.seerr_save_connection))
+            }
             Button(onClick = onReconnect, enabled = !busy) {
                 Text(stringResource(R.string.seerr_reconnect))
             }

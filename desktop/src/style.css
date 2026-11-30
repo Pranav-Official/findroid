@@ -1313,3 +1313,34 @@ select {
   width: clamp(75px, 8vw, 160px);
   accent-color: var(--lime);
 }
+
+.seerr-address-mode {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  text-align: left;
+  padding: 0.65rem 0;
+  border-radius: 0.5rem;
+}
+.seerr-switch {
+  width: 2.2rem;
+  padding: 0.16rem;
+  border-radius: 999px;
+  background: var(--line);
+  flex: none;
+}
+.seerr-switch > span {
+  display: block;
+  width: 0.85rem;
+  height: 0.85rem;
+  border-radius: 50%;
+  background: var(--ivory);
+}
+.seerr-address-mode[aria-checked='true'] .seerr-switch {
+  background: var(--lime);
+}
+.seerr-address-mode[aria-checked='true'] .seerr-switch > span {
+  background: var(--ink);
+  margin-left: auto;
+}

@@ -3,6 +3,7 @@ package dev.jdtech.jellyfin.presentation.seerr
 import android.content.Context
 import android.os.SystemClock
 import dagger.hilt.android.qualifiers.ApplicationContext
+import dev.jdtech.jellyfin.api.JellyfinApi
 import java.io.EOFException
 import java.io.IOException
 import java.io.InterruptedIOException
@@ -94,12 +95,16 @@ internal data class SeerrConnection(
     val partial: Boolean,
     val specials: Boolean,
     val cookies: Map<String, String>,
+    val followJellyfin: Boolean = false,
+    val port: Int = 5055,
 )
 
 private val allowedCookies = setOf("connect.sid", "_csrf", "XSRF-TOKEN")
 
 @Singleton
-internal class SeerrClient @Inject constructor(@ApplicationContext context: Context) {
+internal class SeerrClient
+@Inject
+constructor(@ApplicationContext context: Context, private val jellyfin: JellyfinApi) {
     private val preferences = context.getSharedPreferences("findroid_seerr", Context.MODE_PRIVATE)
     private val reads = SeerrReadCache()
     private val http =
@@ -123,6 +128,8 @@ internal class SeerrClient @Inject constructor(@ApplicationContext context: Cont
                 .asSequence()
                 .filter { it in allowedCookies }
                 .associateWith(cookies::getString),
+            json.optBoolean("followJellyfin"),
+            json.optInt("port", 5055),
         )
     }
         .getOrNull()
@@ -133,8 +140,10 @@ internal class SeerrClient @Inject constructor(@ApplicationContext context: Cont
         account: String,
         password: String,
         local: Boolean,
+        followJellyfin: Boolean,
+        port: Int,
     ): SeerrConnection {
-        val input = address.trim()
+        val input = if (followJellyfin) jellyfinAddress(port) else address.trim()
         val base = (if ("://" in input) input else "http://$input").toHttpUrlOrNull()
         require(
             base != null &&
@@ -180,7 +189,64 @@ internal class SeerrClient @Inject constructor(@ApplicationContext context: Cont
                 public.optBoolean("partialRequestsEnabled", true),
                 public.optBoolean("enableSpecialEpisodes"),
                 cookies.toMap(),
+                followJellyfin,
+                port,
             )
+        save(profile, connection)
+        return connection
+    }
+
+    private fun jellyfinAddress(port: Int): String {
+        require(port in 1..65535) { "Enter a port from 1 to 65535." }
+        val base =
+            jellyfin.api.baseUrl?.toHttpUrlOrNull()
+                ?: throw IOException("Connect to Jellyfin first.")
+        return base
+            .newBuilder()
+            .port(port)
+            .encodedPath("/")
+            .query(null)
+            .fragment(null)
+            .build()
+            .toString()
+            .trimEnd('/')
+    }
+
+    fun endpoint(connection: SeerrConnection): String =
+        if (connection.followJellyfin) jellyfinAddress(connection.port) else connection.address
+
+    fun configure(
+        profile: String,
+        followJellyfin: Boolean,
+        port: Int,
+        address: String,
+    ): SeerrConnection {
+        val current = saved(profile) ?: throw IOException("Connect to Seerr first.")
+        require(port in 1..65535) { "Enter a port from 1 to 65535." }
+        val manual = address.trim().toHttpUrlOrNull()
+        require(
+            followJellyfin ||
+                (manual != null &&
+                    manual.username.isEmpty() &&
+                    manual.password.isEmpty() &&
+                    manual.query == null &&
+                    manual.fragment == null),
+        ) {
+            "Enter a valid Seerr address."
+        }
+        val next =
+            current.copy(
+                address =
+                    if (followJellyfin) jellyfinAddress(port) else manual.toString().trimEnd('/'),
+                followJellyfin = followJellyfin,
+                port = port,
+            )
+        save(profile, next)
+        return next
+    }
+
+    private fun save(profile: String, connection: SeerrConnection) {
+        saved(profile)?.let(reads::clear)
         preferences
             .edit()
             .putString(
@@ -192,10 +258,11 @@ internal class SeerrClient @Inject constructor(@ApplicationContext context: Cont
                     .put("partial", connection.partial)
                     .put("specials", connection.specials)
                     .put("cookies", JSONObject(connection.cookies))
+                    .put("followJellyfin", connection.followJellyfin)
+                    .put("port", connection.port)
                     .toString(),
             )
             .apply()
-        return connection
     }
 
     suspend fun disconnect(profile: String, connection: SeerrConnection) {
@@ -204,7 +271,7 @@ internal class SeerrClient @Inject constructor(@ApplicationContext context: Cont
         reads.clear(connection)
         try {
             fetch(
-                connection.address,
+                endpoint(connection),
                 connection.cookies,
                 "auth/logout",
                 body = JSONObject(),
@@ -225,7 +292,7 @@ internal class SeerrClient @Inject constructor(@ApplicationContext context: Cont
         if (query.isNotBlank()) params["query"] = query
         val data =
             fetch(
-                connection.address,
+                endpoint(connection),
                 connection.cookies,
                 if (query.isNotBlank()) "search" else feed.endpoint,
                 params,
@@ -236,13 +303,13 @@ internal class SeerrClient @Inject constructor(@ApplicationContext context: Cont
     }
 
     suspend fun title(connection: SeerrConnection, kind: String, id: Int): SeerrTitle {
-        val data = fetch(connection.address, connection.cookies, "$kind/$id")
+        val data = fetch(endpoint(connection), connection.cookies, "$kind/$id")
         return data.toTitle(kind, connection.specials)
             ?: throw IOException("Seerr did not return this title.")
     }
 
     suspend fun quality(connection: SeerrConnection, title: SeerrTitle): SeerrQuality? {
-        val address = connection.address
+        val address = endpoint(connection)
         val cookies = connection.cookies
         val user = fetch(address, cookies, "auth/me")
         // ADMIN, MANAGE_REQUESTS and REQUEST_ADVANCED match Seerr's request form.
@@ -309,7 +376,7 @@ internal class SeerrClient @Inject constructor(@ApplicationContext context: Cont
         }
         val receipt =
             try {
-                fetch(connection.address, connection.cookies, "request", body = body)
+                fetch(endpoint(connection), connection.cookies, "request", body = body)
             } finally {
                 // The server may have created the request before the connection failed.
                 reads.clear(connection)
@@ -326,7 +393,7 @@ internal class SeerrClient @Inject constructor(@ApplicationContext context: Cont
         coroutineScope {
             val data =
                 fetch(
-                    connection.address,
+                    endpoint(connection),
                     connection.cookies,
                     "request",
                     mapOf(
@@ -564,9 +631,7 @@ private class SeerrReadCache {
 
     fun clear(connection: SeerrConnection) {
         val session = connection.cookies["connect.sid"]
-        synchronized(reads) {
-            reads.keys.removeAll { it.address == connection.address && it.session == session }
-        }
+        synchronized(reads) { reads.keys.removeAll { it.session == session } }
     }
 }
 

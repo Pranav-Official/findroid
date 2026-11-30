@@ -21,11 +21,30 @@ pub struct Connection {
     partial: bool,
     #[serde(default)]
     specials: bool,
+    #[serde(default)]
+    follow_jellyfin: bool,
+    #[serde(default = "default_port")]
+    port: u16,
+}
+
+fn default_port() -> u16 {
+    5055
+}
+
+fn shared_address(server: &str, port: u16) -> Result<String> {
+    if port == 0 {
+        return Err("Enter a port from 1 to 65535.".into());
+    }
+    let mut url = server_url(server)?;
+    url.set_port(Some(port))
+        .map_err(|_| "Invalid Seerr port.")?;
+    url.set_path("/");
+    Ok(url.to_string())
 }
 
 impl Connection {
     fn summary(&self) -> Value {
-        json!({"address":self.address,"name":self.name,"partial":self.partial,"specials":self.specials})
+        json!({"address":self.address,"name":self.name,"partial":self.partial,"specials":self.specials,"followJellyfin":self.follow_jellyfin,"port":self.port})
     }
 }
 
@@ -268,9 +287,12 @@ async fn read_with_retry(app: &App, connection: &Connection, route: &str) -> Res
 }
 
 fn connected(app: &App) -> Result<Connection> {
-    app.profile()?
-        .seerr
-        .ok_or_else(|| "Connect to Seerr first.".into())
+    let profile = app.profile()?;
+    let mut connection = profile.seerr.ok_or("Connect to Seerr first.")?;
+    if connection.follow_jellyfin {
+        connection.address = shared_address(&profile.server, connection.port)?;
+    }
+    Ok(connection)
 }
 
 fn title_type(kind: &str, id: u64) -> Result<()> {
@@ -282,7 +304,10 @@ fn title_type(kind: &str, id: u64) -> Result<()> {
 
 #[tauri::command]
 pub fn seerr_connection(app: State<'_, App>) -> Result<Option<Value>> {
-    Ok(app.profile()?.seerr.as_ref().map(Connection::summary))
+    if app.profile()?.seerr.is_none() {
+        return Ok(None);
+    }
+    Ok(Some(connected(&app)?.summary()))
 }
 
 #[tauri::command]
@@ -292,9 +317,15 @@ pub async fn seerr_connect(
     account: String,
     password: String,
     local: bool,
+    follow_jellyfin: bool,
+    port: u16,
 ) -> Result<Value> {
     let profile = app.profile()?;
-    let address = server_url(&address)?.to_string();
+    let address = if follow_jellyfin {
+        shared_address(&profile.server, port)?
+    } else {
+        server_url(&address)?.to_string()
+    };
     let mut cookies = BTreeMap::new();
     let public = send(
         request(&app, &address, &cookies, Method::GET, "settings/public")?,
@@ -351,6 +382,8 @@ pub async fn seerr_connect(
         specials: settings["enableSpecialEpisodes"]
             .as_bool()
             .unwrap_or_default(),
+        follow_jellyfin,
+        port,
     };
     app.edit_profile(&profile.id, |p| {
         p.seerr = Some(connection.clone());
@@ -359,6 +392,31 @@ pub async fn seerr_connect(
     if let Some(previous) = profile.seerr {
         app.seerr_reads.clear(&previous);
     }
+    Ok(connection.summary())
+}
+
+#[tauri::command]
+pub fn seerr_configure(
+    app: State<'_, App>,
+    follow_jellyfin: bool,
+    port: u16,
+    address: String,
+) -> Result<Value> {
+    let profile = app.profile()?;
+    let previous = connected(&app)?;
+    let mut connection = previous.clone();
+    connection.address = if follow_jellyfin {
+        shared_address(&profile.server, port)?
+    } else {
+        server_url(&address)?.to_string()
+    };
+    connection.follow_jellyfin = follow_jellyfin;
+    connection.port = port;
+    app.edit_profile(&profile.id, |p| {
+        p.seerr = Some(connection.clone());
+        Ok(())
+    })?;
+    app.seerr_reads.clear(&previous);
     Ok(connection.summary())
 }
 
@@ -610,6 +668,23 @@ pub async fn seerr_requests(app: State<'_, App>, offset: u32) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shared_hosts_keep_scheme_and_replace_service_port_and_path() {
+        assert_eq!(
+            shared_address("http://192.168.1.9:8096/jellyfin/", 5055).unwrap(),
+            "http://192.168.1.9:5055/"
+        );
+        assert_eq!(
+            shared_address("https://example.com/jellyfin/", 443).unwrap(),
+            "https://example.com/"
+        );
+        assert_eq!(
+            shared_address("http://[::1]:8096/", 5055).unwrap(),
+            "http://[::1]:5055/"
+        );
+        assert!(shared_address("http://localhost:8096/", 0).is_err());
+    }
 
     #[test]
     fn search_escapes_spaces_and_reserved_characters_without_double_encoding() {

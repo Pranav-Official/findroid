@@ -113,6 +113,7 @@ fn main() {
             api::report,
             seerr::seerr_connection,
             seerr::seerr_connect,
+            seerr::seerr_configure,
             seerr::seerr_disconnect,
             seerr::seerr_browse,
             seerr::seerr_title,

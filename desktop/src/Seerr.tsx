@@ -25,7 +25,14 @@ import { call, message } from './model';
 
 type Kind = 'movie' | 'tv';
 type Feed = 'trending' | Kind | 'requests';
-type Connection = { address: string; name: string; partial: boolean; specials: boolean };
+type Connection = {
+  followJellyfin: boolean;
+  port: number;
+  address: string;
+  name: string;
+  partial: boolean;
+  specials: boolean;
+};
 type Season = { seasonNumber: number; status: number; episodeCount?: number };
 type MemberRequest = {
   id: number;
@@ -509,6 +516,9 @@ function SeerrSetup({
 }) {
   const [editing, setEditing] = useState(!connection);
   const [address, setAddress] = useState(connection?.address || 'http://localhost:5055');
+  const [followJellyfin, setFollowJellyfin] = useState(connection?.followJellyfin ?? false);
+  const [port, setPort] = useState(String(connection?.port ?? 5055));
+  const validPort = /^\d+$/.test(port) && Number(port) > 0 && Number(port) <= 65535;
   const [local, setLocal] = useState(false);
   const [account, setAccount] = useState(username);
   const [password, setPassword] = useState('');
@@ -516,22 +526,45 @@ function SeerrSetup({
   const [error, setError] = useState('');
 
   useEffect(() => {
-    focusTarget(editing ? 'seerr-address' : 'seerr-reconnect');
+    focusTarget(editing ? 'seerr-address-mode' : 'seerr-reconnect');
   }, [editing]);
 
   async function signIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || !address.trim() || !account.trim()) return;
+    if (busy || (followJellyfin ? !validPort : !address.trim()) || !account.trim()) return;
     setBusy(true);
     setError('');
     try {
-      saved(await call<Connection>('seerr_connect', { address, account, password, local }));
+      saved(
+        await call<Connection>('seerr_connect', {
+          address,
+          account,
+          password,
+          local,
+          followJellyfin,
+          port: Number(port),
+        }),
+      );
     } catch (reason) {
       setError(message(reason));
       setBusy(false);
       requestAnimationFrame(() => focusTarget('seerr-password'));
     } finally {
       setPassword('');
+    }
+  }
+
+  async function saveAddress() {
+    if (busy || (followJellyfin && !validPort)) return;
+    setBusy(true);
+    setError('');
+    try {
+      saved(
+        await call<Connection>('seerr_configure', { address, followJellyfin, port: Number(port) || 5055 }),
+      );
+    } catch (reason) {
+      setError(message(reason));
+      setBusy(false);
     }
   }
 
@@ -556,23 +589,67 @@ function SeerrSetup({
       <div className="seerr-setup-card">
         <Compass className="seerr-setup-mark" aria-hidden="true" />
         <h1>{editing ? 'Connect to Seerr' : 'Seerr connection'}</h1>
+        <div className="seerr-form">
+          <button
+            type="button"
+            className="seerr-address-mode"
+            role="switch"
+            aria-checked={followJellyfin}
+            data-focus-id="seerr-address-mode"
+            disabled={busy}
+            onClick={() => setFollowJellyfin(!followJellyfin)}
+          >
+            <span>Use Jellyfin server addresses</span>
+            <span className="seerr-switch" aria-hidden="true">
+              <span />
+            </span>
+          </button>
+          <p className="seerr-hint">Uses Jellyfin’s current host and scheme, with Seerr at its own port.</p>
+          {followJellyfin ? (
+            <label>
+              Seerr port
+              <input
+                aria-label="Seerr port"
+                inputMode="numeric"
+                value={port}
+                disabled={busy}
+                aria-invalid={!validPort}
+                onChange={(event) => setPort(event.target.value)}
+              />
+            </label>
+          ) : (
+            !editing && (
+              <label>
+                Seerr address
+                <input
+                  aria-label="Seerr address"
+                  value={address}
+                  disabled={busy}
+                  onChange={(event) => setAddress(event.target.value)}
+                />
+              </label>
+            )
+          )}
+        </div>
         {editing ? (
           <>
             <p>Find movies and shows and request them for your Jellyfin library.</p>
             <form className="seerr-form" onSubmit={(event) => void signIn(event)}>
-              <label>
-                Seerr address
-                <input
-                  data-initial
-                  data-focus-id="seerr-address"
-                  data-remote-text
-                  required
-                  value={address}
-                  onChange={(event) => setAddress(event.target.value)}
-                  disabled={busy}
-                  autoComplete="url"
-                />
-              </label>
+              {!followJellyfin && (
+                <label>
+                  Seerr address
+                  <input
+                    data-initial
+                    data-focus-id="seerr-address"
+                    data-remote-text
+                    required
+                    value={address}
+                    onChange={(event) => setAddress(event.target.value)}
+                    disabled={busy}
+                    autoComplete="url"
+                  />
+                </label>
+              )}
               <div className="choice-list" data-focus-row>
                 <button
                   type="button"
@@ -624,7 +701,7 @@ function SeerrSetup({
                   autoComplete="current-password"
                 />
               </label>
-              <button className="pill primary" disabled={busy}>
+              <button className="pill primary" disabled={busy || (followJellyfin && !validPort)}>
                 {busy ? 'Signing in…' : 'Sign in'} <ArrowRight />
               </button>
             </form>
@@ -636,6 +713,13 @@ function SeerrSetup({
               <br />
               {connection?.address}
             </p>
+            <button
+              className="pill primary"
+              disabled={busy || (followJellyfin && !validPort)}
+              onClick={() => void saveAddress()}
+            >
+              Save connection <Check />
+            </button>
             <div className="seerr-actions" data-focus-row>
               <button
                 className="pill primary"

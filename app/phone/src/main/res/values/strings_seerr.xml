@@ -60,4 +60,8 @@
     <string name="seerr_quality_default_named">%1$s (Default)</string>
     <string name="seerr_quality_loading">Loading quality profiles…</string>
     <string name="seerr_quality_unavailable">Quality profiles are unavailable. Seerr will use its default.</string>
+    <string name="seerr_follow_jellyfin">Use Jellyfin server addresses</string>
+    <string name="seerr_follow_help">Uses Jellyfin’s active main or Wi-Fi host and scheme, with Seerr at its own port.</string>
+    <string name="seerr_port">Seerr port</string>
+    <string name="seerr_save_connection">Save connection</string>
 </resources>
