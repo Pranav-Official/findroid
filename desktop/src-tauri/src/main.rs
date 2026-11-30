@@ -2,6 +2,7 @@
 
 mod api;
 mod media;
+mod seerr;
 mod state;
 
 use state::{App, Config};
@@ -96,6 +97,13 @@ fn main() {
             api::scan_library,
             api::playback,
             api::report,
+            seerr::seerr_connection,
+            seerr::seerr_connect,
+            seerr::seerr_disconnect,
+            seerr::seerr_browse,
+            seerr::seerr_title,
+            seerr::seerr_request,
+            seerr::seerr_requests,
             media::downloads,
             media::download,
             media::remove_download,

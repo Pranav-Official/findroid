@@ -61,6 +61,7 @@ import dev.jdtech.jellyfin.presentation.film.MovieScreen
 import dev.jdtech.jellyfin.presentation.film.PersonScreen
 import dev.jdtech.jellyfin.presentation.film.SeasonScreen
 import dev.jdtech.jellyfin.presentation.film.ShowScreen
+import dev.jdtech.jellyfin.presentation.seerr.SeerrScreen
 import dev.jdtech.jellyfin.presentation.settings.AboutScreen
 import dev.jdtech.jellyfin.presentation.settings.SettingsFileEditScreen
 import dev.jdtech.jellyfin.presentation.settings.SettingsScreen
@@ -78,7 +79,7 @@ import dev.jdtech.jellyfin.setup.presentation.permission.PermissionViewModel
 import java.util.UUID
 import kotlinx.coroutines.launch
 
-private val TOP_LEVEL_ROUTES = setOf(HomeRoute, MediaRoute, DownloadsRoute)
+private val TOP_LEVEL_ROUTES = setOf(HomeRoute, MediaRoute, DiscoverRoute, DownloadsRoute)
 private val GLOBAL_TRANSITION_SPEC = fadeIn(tween(300)) togetherWith fadeOut(tween(300))
 
 data class TabBarItem(
@@ -96,6 +97,13 @@ val mediaTab =
         title = R.string.studio_library,
         icon = CoreR.drawable.ic_library,
         route = MediaRoute,
+    )
+
+private val discoverTab =
+    TabBarItem(
+        title = R.string.seerr_discover,
+        icon = R.drawable.ic_studio_compass,
+        route = DiscoverRoute,
     )
 
 val downloadsTab =
@@ -211,7 +219,7 @@ private fun MainNavigation(
 
     val navigationItems =
         when (isOfflineMode) {
-            false -> listOf(homeTab, mediaTab, downloadsTab)
+            false -> listOf(homeTab, mediaTab, discoverTab, downloadsTab)
             true -> listOf(homeTab, downloadsTab)
         }
     val tabRoutes = navigationItems.map { it.route }
@@ -451,6 +459,7 @@ private fun EntryProviderScope<NavKey>.mainEntries(
             searchBarState = searchBarState,
         )
     }
+    entry<DiscoverRoute> { SeerrScreen() }
     entry<DownloadsRoute> {
         DownloadsScreen(
             onItemClick =

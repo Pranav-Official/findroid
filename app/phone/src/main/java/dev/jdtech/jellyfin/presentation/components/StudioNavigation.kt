@@ -30,6 +30,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavKey
 import dev.jdtech.jellyfin.TabBarItem
@@ -79,6 +80,7 @@ internal fun StudioNavigation(
                     item.route == selected,
                     { onSelect(item) },
                     Modifier.weight(1f),
+                    compact = items.size > 3,
                 )
             }
         }
@@ -91,6 +93,7 @@ private fun StudioDestination(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
     val shape = MaterialTheme.shapes.medium
     Box(
@@ -105,7 +108,7 @@ private fun StudioDestination(
                     role = Role.Tab,
                     onClick = onClick,
                 )
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                .padding(horizontal = if (compact) 3.dp else 8.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center,
     ) {
         val color =
@@ -118,8 +121,12 @@ private fun StudioDestination(
             Icon(painterResource(item.icon), contentDescription = null, tint = color)
             Text(
                 stringResource(item.title),
-                style = MaterialTheme.typography.labelMedium,
+                style =
+                    if (compact) MaterialTheme.typography.labelSmall
+                    else MaterialTheme.typography.labelMedium,
                 textAlign = TextAlign.Center,
+                maxLines = if (compact) 1 else Int.MAX_VALUE,
+                overflow = TextOverflow.Ellipsis,
                 color = color,
             )
         }

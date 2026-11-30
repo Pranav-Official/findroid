@@ -1,0 +1,393 @@
+use crate::state::{server_path, server_url, App, Result};
+use futures_util::{stream, StreamExt};
+use reqwest::{header, Method, RequestBuilder, Response};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+use tauri::State;
+
+#[derive(Clone, Deserialize, Serialize)]
+pub struct Connection {
+    address: String,
+    cookies: BTreeMap<String, String>,
+    user_id: u64,
+    name: String,
+    partial: bool,
+    #[serde(default)]
+    specials: bool,
+}
+
+impl Connection {
+    fn summary(&self) -> Value {
+        json!({"address":self.address,"name":self.name,"partial":self.partial,"specials":self.specials})
+    }
+}
+
+fn absorb(response: &Response, cookies: &mut BTreeMap<String, String>) {
+    for value in response.headers().get_all(header::SET_COOKIE) {
+        let Some((key, value)) = value
+            .to_str()
+            .ok()
+            .and_then(|v| v.split(';').next())
+            .and_then(|pair| pair.split_once('='))
+        else {
+            continue;
+        };
+        if matches!(key, "connect.sid" | "_csrf" | "XSRF-TOKEN") {
+            if value.is_empty() {
+                cookies.remove(key);
+            } else {
+                cookies.insert(key.into(), value.into());
+            }
+        }
+    }
+}
+
+fn request(
+    app: &App,
+    address: &str,
+    cookies: &BTreeMap<String, String>,
+    method: Method,
+    route: &str,
+) -> Result<RequestBuilder> {
+    let url = server_path(address, &format!("api/v1/{route}"))?;
+    let mut request = app
+        .client
+        .request(method, url)
+        .header(header::ACCEPT, "application/json");
+    if !cookies.is_empty() {
+        let cookie = cookies
+            .iter()
+            .map(|(name, value)| format!("{name}={value}"))
+            .collect::<Vec<_>>()
+            .join("; ");
+        request = request.header(header::COOKIE, cookie);
+    }
+    if let Some(token) = cookies.get("XSRF-TOKEN") {
+        request = request.header("X-XSRF-TOKEN", token);
+    }
+    Ok(request)
+}
+
+async fn send(request: RequestBuilder, signing_in: bool) -> Result<Response> {
+    let response = request
+        .send()
+        .await
+        .map_err(|_| "Could not reach Seerr. Check its address and connection.")?;
+    let status = response.status().as_u16();
+    match status {
+        200..=201 | 203..=299 => Ok(response),
+        401 if signing_in => {
+            Err("Seerr rejected the sign-in. Check your account and password.".into())
+        }
+        401 => Err("Your Seerr session expired. Sign in again from Connection.".into()),
+        403 if signing_in => Err("This account cannot sign in to Seerr.".into()),
+        202 | 400 | 403 | 409 | 429 => {
+            let body: Value = response.json().await.unwrap_or_default();
+            let message = body["message"]
+                .as_str()
+                .or(body["error"].as_str())
+                .filter(|s| !s.trim().is_empty() && s.len() < 320);
+            Err(message.map(str::to_owned).unwrap_or_else(|| match status {
+                202 => "There are no seasons available to request.".into(),
+                403 => "Seerr denied this action. Check your account permissions.".into(),
+                _ => format!("Seerr returned HTTP {status}."),
+            }))
+        }
+        _ => Err(format!(
+            "Seerr returned HTTP {status}. Check its connection to Jellyfin and request services."
+        )),
+    }
+}
+
+async fn read(response: Response) -> Result<Value> {
+    response
+        .json()
+        .await
+        .map_err(|_| "Seerr returned an unreadable response.".into())
+}
+
+async fn get(
+    app: &App,
+    connection: &Connection,
+    path: &str,
+    query: &[(&str, &str)],
+) -> Result<Value> {
+    read(
+        send(
+            request(
+                app,
+                &connection.address,
+                &connection.cookies,
+                Method::GET,
+                path,
+            )?
+            .query(query),
+            false,
+        )
+        .await?,
+    )
+    .await
+}
+
+fn connected(app: &App) -> Result<Connection> {
+    app.profile()?
+        .seerr
+        .ok_or_else(|| "Connect to Seerr first.".into())
+}
+
+fn title_type(kind: &str, id: u64) -> Result<()> {
+    if id == 0 || !matches!(kind, "movie" | "tv") {
+        return Err("Invalid Seerr title.".into());
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn seerr_connection(app: State<'_, App>) -> Result<Option<Value>> {
+    Ok(app.profile()?.seerr.as_ref().map(Connection::summary))
+}
+
+#[tauri::command]
+pub async fn seerr_connect(
+    app: State<'_, App>,
+    address: String,
+    account: String,
+    password: String,
+    local: bool,
+) -> Result<Value> {
+    let profile = app.profile()?;
+    let address = server_url(&address)?.to_string();
+    let mut cookies = BTreeMap::new();
+    let public = send(
+        request(&app, &address, &cookies, Method::GET, "settings/public")?,
+        true,
+    )
+    .await?;
+    absorb(&public, &mut cookies);
+    let settings = read(public).await?;
+    if settings["initialized"] == false {
+        return Err("Finish setting up Seerr before connecting Findroid.".into());
+    }
+    let (route, enabled, credentials) = if local {
+        (
+            "auth/local",
+            "localLogin",
+            json!({"email":account.trim(),"password":password}),
+        )
+    } else {
+        (
+            "auth/jellyfin",
+            "mediaServerLogin",
+            json!({"username":account.trim(),"password":password}),
+        )
+    };
+    if settings[enabled] == false {
+        return Err("This sign-in method is turned off on your Seerr server.".into());
+    }
+    let response = send(
+        request(&app, &address, &cookies, Method::POST, route)?.json(&credentials),
+        true,
+    )
+    .await?;
+    absorb(&response, &mut cookies);
+    let user = read(response).await?;
+    let user_id = user["id"]
+        .as_u64()
+        .filter(|id| *id > 0)
+        .ok_or("Seerr did not return a user account.")?;
+    if !cookies.contains_key("connect.sid") {
+        return Err(
+            "Seerr did not return a session cookie. Check its HTTPS or reverse proxy setup.".into(),
+        );
+    }
+    let connection = Connection {
+        address,
+        cookies,
+        user_id,
+        name: user["displayName"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or(account.trim())
+            .into(),
+        partial: settings["partialRequestsEnabled"].as_bool().unwrap_or(true),
+        specials: settings["enableSpecialEpisodes"]
+            .as_bool()
+            .unwrap_or_default(),
+    };
+    app.edit_profile(&profile.id, |p| {
+        p.seerr = Some(connection.clone());
+        Ok(())
+    })?;
+    Ok(connection.summary())
+}
+
+#[tauri::command]
+pub async fn seerr_disconnect(app: State<'_, App>) -> Result<()> {
+    let profile = app.profile()?;
+    app.edit_profile(&profile.id, |p| {
+        p.seerr = None;
+        Ok(())
+    })?;
+    if let Some(connection) = profile.seerr {
+        if let Ok(request) = request(
+            &app,
+            &connection.address,
+            &connection.cookies,
+            Method::POST,
+            "auth/logout",
+        ) {
+            let _ = request
+                .timeout(std::time::Duration::from_secs(3))
+                .send()
+                .await;
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn seerr_browse(
+    app: State<'_, App>,
+    feed: String,
+    query: String,
+    page: u32,
+) -> Result<Value> {
+    let connection = connected(&app)?;
+    let query = query.trim();
+    let path = if !query.is_empty() {
+        "search"
+    } else {
+        match feed.as_str() {
+            "trending" => "discover/trending",
+            "movie" => "discover/movies",
+            "tv" => "discover/tv",
+            _ => return Err("Unknown Discover feed.".into()),
+        }
+    };
+    let page = page.max(1).to_string();
+    let mut params = vec![("page", page.as_str())];
+    if !query.is_empty() {
+        params.push(("query", query));
+    }
+    let response = get(&app, &connection, path, &params).await?;
+    let results = response["results"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|item| {
+            let kind = item["mediaType"].as_str().unwrap_or(&feed);
+            if !matches!(kind, "movie" | "tv") || item["id"].as_u64().is_none() {
+                return None;
+            }
+            let mut item = item.clone();
+            item["mediaType"] = json!(kind);
+            Some(item)
+        })
+        .collect::<Vec<_>>();
+    Ok(json!({"results":results,"totalPages":response["totalPages"]}))
+}
+
+#[tauri::command]
+pub async fn seerr_title(app: State<'_, App>, kind: String, id: u64) -> Result<Value> {
+    title_type(&kind, id)?;
+    let connection = connected(&app)?;
+    let mut title = get(&app, &connection, &format!("{kind}/{id}"), &[]).await?;
+    title["mediaType"] = json!(kind);
+    Ok(title)
+}
+
+#[tauri::command]
+pub async fn seerr_request(
+    app: State<'_, App>,
+    kind: String,
+    id: u64,
+    seasons: Vec<u32>,
+) -> Result<Value> {
+    title_type(&kind, id)?;
+    let connection = connected(&app)?;
+    let mut body = json!({"mediaType":kind,"mediaId":id});
+    if kind == "tv" {
+        if connection.partial && seasons.is_empty() {
+            return Err("Select at least one season.".into());
+        }
+        body["seasons"] = if connection.partial {
+            json!(seasons)
+        } else {
+            json!("all")
+        };
+    }
+    let receipt = read(
+        send(
+            request(
+                &app,
+                &connection.address,
+                &connection.cookies,
+                Method::POST,
+                "request",
+            )?
+            .json(&body),
+            false,
+        )
+        .await?,
+    )
+    .await?;
+    if receipt["id"].as_u64().is_none() {
+        return Err(
+            "Seerr did not confirm this request. Check My requests before retrying.".into(),
+        );
+    }
+    Ok(receipt)
+}
+
+#[tauri::command]
+pub async fn seerr_requests(app: State<'_, App>, offset: u32) -> Result<Value> {
+    let connection = connected(&app)?;
+    let requested_by = connection.user_id.to_string();
+    let offset = offset.to_string();
+    let response = get(
+        &app,
+        &connection,
+        "request",
+        &[
+            ("requestedBy", &requested_by),
+            ("take", "15"),
+            ("skip", &offset),
+            ("sort", "added"),
+        ],
+    )
+    .await?;
+    let results = response["results"].as_array().cloned().unwrap_or_default();
+    let length = results.len();
+    let results = stream::iter(results)
+        .map(|mut entry| {
+            let app = &app;
+            let connection = &connection;
+            async move {
+                if let (Some(kind), Some(id)) = (
+                    entry["type"]
+                        .as_str()
+                        .or(entry["media"]["mediaType"].as_str()),
+                    entry["media"]["tmdbId"].as_u64(),
+                ) {
+                    if title_type(kind, id).is_ok() {
+                        if let Ok(mut title) =
+                            get(app, connection, &format!("{kind}/{id}"), &[]).await
+                        {
+                            title["mediaType"] = json!(kind);
+                            entry["titleInfo"] = title;
+                        }
+                    }
+                }
+                entry
+            }
+        })
+        .buffered(5)
+        .collect::<Vec<_>>()
+        .await;
+    let more = response["pageInfo"]["results"]
+        .as_u64()
+        .map(|total| total > offset.parse::<u64>().unwrap_or_default() + length as u64)
+        .unwrap_or(length == 15);
+    Ok(json!({"results":results,"more":more,"consumed":length}))
+}

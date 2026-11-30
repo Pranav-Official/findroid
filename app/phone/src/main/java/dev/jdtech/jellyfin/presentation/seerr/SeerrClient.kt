@@ -1,0 +1,425 @@
+package dev.jdtech.jellyfin.presentation.seerr
+
+import android.content.Context
+import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+
+internal enum class SeerrFeed(val endpoint: String, val kind: String? = null) {
+    Trending("discover/trending"),
+    Movies("discover/movies", "movie"),
+    Shows("discover/tv", "tv"),
+    Requests("request"),
+}
+
+internal data class SeerrSeason(val number: Int, val status: Int)
+
+internal data class SeerrTitle(
+    val id: Int,
+    val kind: String,
+    val name: String,
+    val overview: String,
+    val poster: String?,
+    val backdrop: String?,
+    val year: String,
+    val status: Int,
+    val seasons: List<SeerrSeason>,
+) {
+    val key
+        get() = "$kind-$id"
+
+    fun canRequest(): Boolean =
+        when {
+            status == 5 || status == 6 -> false
+            kind == "movie" -> status !in 2..4
+            else -> seasons.any { it.status !in 2..5 }
+        }
+}
+
+internal data class SeerrRequest(
+    val id: Int,
+    val title: SeerrTitle,
+    val status: Int,
+    val seasons: List<Int>,
+)
+
+internal data class SeerrPage<T>(
+    val results: List<T>,
+    val more: Boolean,
+    val consumed: Int = results.size,
+)
+
+internal data class SeerrConnection(
+    val address: String,
+    val name: String,
+    val userId: Int,
+    val partial: Boolean,
+    val specials: Boolean,
+    val cookies: Map<String, String>,
+)
+
+private val allowedCookies = setOf("connect.sid", "_csrf", "XSRF-TOKEN")
+
+@Singleton
+internal class SeerrClient @Inject constructor(@ApplicationContext context: Context) {
+    private val preferences = context.getSharedPreferences("findroid_seerr", Context.MODE_PRIVATE)
+    private val http =
+        OkHttpClient.Builder()
+            .callTimeout(20, TimeUnit.SECONDS)
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .build()
+
+    fun saved(profile: String): SeerrConnection? = runCatching {
+        val json = JSONObject(preferences.getString(profile, null) ?: return null)
+        val cookies = json.getJSONObject("cookies")
+        SeerrConnection(
+            json.getString("address"),
+            json.getString("name"),
+            json.getInt("id"),
+            json.getBoolean("partial"),
+            json.optBoolean("specials"),
+            cookies
+                .keys()
+                .asSequence()
+                .filter { it in allowedCookies }
+                .associateWith(cookies::getString),
+        )
+    }
+        .getOrNull()
+
+    suspend fun connect(
+        profile: String,
+        address: String,
+        account: String,
+        password: String,
+        local: Boolean,
+    ): SeerrConnection {
+        val input = address.trim()
+        val base = (if ("://" in input) input else "http://$input").toHttpUrlOrNull()
+        require(
+            base != null &&
+                base.username.isEmpty() &&
+                base.password.isEmpty() &&
+                base.query == null &&
+                base.fragment == null,
+        ) {
+            "Enter a valid Seerr address."
+        }
+        val canonical = base.toString().trimEnd('/')
+        val cookies = mutableMapOf<String, String>()
+        val public =
+            fetch(canonical, cookies, "settings/public", collect = cookies, signingIn = true)
+        check(public.optBoolean("initialized", true)) {
+            "Finish setting up Seerr before connecting Findroid."
+        }
+        check(public.optBoolean(if (local) "localLogin" else "mediaServerLogin", true)) {
+            "This sign-in method is turned off on your Seerr server."
+        }
+        val user =
+            fetch(
+                canonical,
+                cookies,
+                if (local) "auth/local" else "auth/jellyfin",
+                body =
+                    JSONObject()
+                        .put(if (local) "email" else "username", account.trim())
+                        .put("password", password),
+                collect = cookies,
+                signingIn = true,
+            )
+        val id = user.optInt("id")
+        check(id > 0) { "Seerr did not return a user account." }
+        check("connect.sid" in cookies) {
+            "Seerr did not return a session cookie. Check its HTTPS or reverse proxy setup."
+        }
+        val connection =
+            SeerrConnection(
+                canonical,
+                user.nonBlank("displayName") ?: account.trim(),
+                id,
+                public.optBoolean("partialRequestsEnabled", true),
+                public.optBoolean("enableSpecialEpisodes"),
+                cookies.toMap(),
+            )
+        preferences
+            .edit()
+            .putString(
+                profile,
+                JSONObject()
+                    .put("address", connection.address)
+                    .put("name", connection.name)
+                    .put("id", connection.userId)
+                    .put("partial", connection.partial)
+                    .put("specials", connection.specials)
+                    .put("cookies", JSONObject(connection.cookies))
+                    .toString(),
+            )
+            .apply()
+        return connection
+    }
+
+    suspend fun disconnect(profile: String, connection: SeerrConnection) {
+        preferences.edit().remove(profile).apply()
+        try {
+            fetch(
+                connection.address,
+                connection.cookies,
+                "auth/logout",
+                body = JSONObject(),
+                timeout = 3,
+            )
+        } catch (_: IOException) {
+            // The local sign-out is complete even if Seerr is offline.
+        }
+    }
+
+    suspend fun browse(
+        connection: SeerrConnection,
+        feed: SeerrFeed,
+        query: String,
+        page: Int,
+    ): SeerrPage<SeerrTitle> {
+        val params = mutableMapOf("page" to page.toString())
+        if (query.isNotBlank()) params["query"] = query
+        val data =
+            fetch(
+                connection.address,
+                connection.cookies,
+                if (query.isNotBlank()) "search" else feed.endpoint,
+                params,
+            )
+        val titles =
+            data.objects("results").mapNotNull { it.toTitle(feed.kind, connection.specials) }
+        return SeerrPage(titles, data.optInt("totalPages", page) > page)
+    }
+
+    suspend fun title(connection: SeerrConnection, kind: String, id: Int): SeerrTitle {
+        val data = fetch(connection.address, connection.cookies, "$kind/$id")
+        return data.toTitle(kind, connection.specials)
+            ?: throw IOException("Seerr did not return this title.")
+    }
+
+    suspend fun request(connection: SeerrConnection, title: SeerrTitle, seasons: List<Int>): Int {
+        val body = JSONObject().put("mediaType", title.kind).put("mediaId", title.id)
+        if (title.kind == "tv") {
+            require(!connection.partial || seasons.isNotEmpty()) { "Select at least one season." }
+            body.put("seasons", if (connection.partial) JSONArray(seasons) else "all")
+        }
+        val receipt = fetch(connection.address, connection.cookies, "request", body = body)
+        if (receipt.optInt("id") <= 0) {
+            throw IOException(
+                "Seerr did not confirm this request. Check My requests before retrying.",
+            )
+        }
+        return receipt.optInt("status")
+    }
+
+    suspend fun requests(connection: SeerrConnection, offset: Int): SeerrPage<SeerrRequest> =
+        coroutineScope {
+            val data =
+                fetch(
+                    connection.address,
+                    connection.cookies,
+                    "request",
+                    mapOf(
+                        "requestedBy" to connection.userId.toString(),
+                        "take" to "15",
+                        "skip" to offset.toString(),
+                        "sort" to "added",
+                    ),
+                )
+            val results = data.objects("results")
+            val permits = Semaphore(5)
+            val requests =
+                results
+                    .map { entry ->
+                        async {
+                            val media = entry.optJSONObject("media") ?: return@async null
+                            val kind = entry.nonBlank("type") ?: media.nonBlank("mediaType")
+                            val id = media.optInt("tmdbId")
+                            if (kind !in listOf("movie", "tv") || id <= 0) return@async null
+                            val item = permits.withPermit {
+                                try {
+                                    title(connection, kind!!, id)
+                                } catch (_: IOException) {
+                                    SeerrTitle(
+                                        id,
+                                        kind!!,
+                                        if (kind == "tv") "TV show" else "Movie",
+                                        "",
+                                        null,
+                                        null,
+                                        "",
+                                        media.optInt("status"),
+                                        emptyList(),
+                                    )
+                                }
+                            }
+                            SeerrRequest(
+                                entry.optInt("id"),
+                                item,
+                                entry.optInt("status"),
+                                entry.objects("seasons").map { it.optInt("seasonNumber") },
+                            )
+                        }
+                    }
+                    .awaitAll()
+                    .filterNotNull()
+            val total = data.optJSONObject("pageInfo")?.optInt("results", -1) ?: -1
+            SeerrPage(
+                requests,
+                if (total >= 0) offset + results.size < total else results.size == 15,
+                results.size,
+            )
+        }
+
+    private suspend fun fetch(
+        address: String,
+        cookies: Map<String, String>,
+        route: String,
+        query: Map<String, String> = emptyMap(),
+        body: JSONObject? = null,
+        collect: MutableMap<String, String>? = null,
+        signingIn: Boolean = false,
+        timeout: Int = 20,
+    ): JSONObject =
+        withContext(Dispatchers.IO) {
+            val url =
+                address.toHttpUrlOrNull()?.newBuilder()?.addPathSegments("api/v1/$route")
+                    ?: throw IOException("Enter a valid Seerr address.")
+            query.forEach { (key, value) -> url.addQueryParameter(key, value) }
+            val request = Request.Builder().url(url.build()).header("Accept", "application/json")
+            if (cookies.isNotEmpty())
+                request.header(
+                    "Cookie",
+                    cookies.entries.joinToString("; ") { (key, value) -> "$key=$value" },
+                )
+            cookies["XSRF-TOKEN"]?.let { request.header("X-XSRF-TOKEN", it) }
+            body?.let {
+                request.post(it.toString().toRequestBody("application/json".toMediaType()))
+            }
+            val call = http.newCall(request.build())
+            call.timeout().timeout(timeout.toLong(), TimeUnit.SECONDS)
+            val response =
+                try {
+                    call.execute()
+                } catch (_: IOException) {
+                    throw IOException("Could not reach Seerr. Check its address and connection.")
+                }
+            response.use {
+                val responseBody = it.body.string()
+                if (!it.isSuccessful || it.code == 202) {
+                    val error =
+                        when (it.code) {
+                            401 ->
+                                if (signingIn)
+                                    "Seerr rejected the sign-in. Check your account and password."
+                                else "Your Seerr session expired. Sign in again from Connection."
+                            403 ->
+                                if (signingIn) "This account cannot sign in to Seerr."
+                                else
+                                    responseMessage(responseBody)
+                                        ?: "Seerr denied this action. Check your account permissions."
+                            202,
+                            400,
+                            409,
+                            429 -> responseMessage(responseBody)
+                            else -> null
+                        }
+                    throw IOException(error ?: "Seerr returned HTTP ${it.code}.")
+                }
+                if (collect != null) {
+                    it.headers("Set-Cookie").forEach { cookie ->
+                        val pair = cookie.substringBefore(';').split('=', limit = 2)
+                        if (pair.size == 2 && pair[0] in allowedCookies) {
+                            if (pair[1].isEmpty()) collect.remove(pair[0])
+                            else collect[pair[0]] = pair[1]
+                        }
+                    }
+                }
+                if (responseBody.isBlank()) JSONObject()
+                else
+                    runCatching { JSONObject(responseBody) }
+                        .getOrElse { throw IOException("Seerr returned an unreadable response.") }
+            }
+        }
+}
+
+private fun responseMessage(body: String): String? = runCatching {
+    JSONObject(body).let { it.nonBlank("message") ?: it.nonBlank("error") }
+}
+    .getOrNull()
+    ?.takeIf { it.length < 320 }
+
+private fun JSONObject.nonBlank(name: String): String? =
+    optString(name).takeIf { !isNull(name) && it.isNotBlank() }
+
+private fun JSONObject.objects(name: String): List<JSONObject> {
+    val array = optJSONArray(name) ?: return emptyList()
+    return (0 until array.length()).mapNotNull(array::optJSONObject)
+}
+
+private val artworkPath = Regex("/[A-Za-z0-9_-]+\\.(jpg|png|webp)")
+
+private fun JSONObject.artwork(field: String, size: String) =
+    nonBlank(field)?.takeIf(artworkPath::matches)?.let { "https://image.tmdb.org/t/p/$size$it" }
+
+private fun JSONObject.toTitle(defaultKind: String?, specials: Boolean): SeerrTitle? {
+    val kind = nonBlank("mediaType") ?: defaultKind ?: return null
+    val id = optInt("id")
+    if (kind !in listOf("movie", "tv") || id <= 0) return null
+    val media = optJSONObject("mediaInfo")
+    val availability =
+        media?.objects("seasons").orEmpty().associate {
+            it.optInt("seasonNumber") to it.optInt("status")
+        }
+    val requested =
+        media
+            ?.objects("requests")
+            .orEmpty()
+            .filter { !it.optBoolean("is4k") && it.optInt("status") in listOf(1, 2, 5) }
+            .flatMap { it.objects("seasons") }
+            .filter { it.optInt("status") in listOf(1, 2, 5) }
+            .map { it.optInt("seasonNumber") }
+            .toSet()
+    return SeerrTitle(
+        id,
+        kind,
+        nonBlank("title") ?: nonBlank("name") ?: "Untitled",
+        nonBlank("overview").orEmpty(),
+        artwork("posterPath", "w500"),
+        artwork("backdropPath", "w1280"),
+        (nonBlank("releaseDate") ?: nonBlank("firstAirDate")).orEmpty().take(4),
+        media?.optInt("status") ?: 0,
+        objects("seasons")
+            .mapNotNull { season ->
+                val number = season.optInt("seasonNumber", -1)
+                if (number < 0 || number == 0 && !specials || season.optInt("episodeCount", 1) <= 0)
+                    return@mapNotNull null
+                SeerrSeason(
+                    number,
+                    availability[number]?.takeIf { it in 2..5 }
+                        ?: if (number in requested) 2 else 0,
+                )
+            }
+            .distinctBy { it.number }
+            .sortedBy { it.number },
+    )
+}

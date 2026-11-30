@@ -134,6 +134,7 @@ dependencies {
     implementation(libs.androidx.work)
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
+    implementation(libs.okhttp)
     implementation(libs.coil.network.cache.control)
     implementation(libs.coil.svg)
     implementation(libs.hilt.android)

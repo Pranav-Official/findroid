@@ -1,0 +1,879 @@
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  Compass,
+  Keyboard as KeyboardIcon,
+  Link2,
+  Search,
+  X,
+} from 'lucide-react';
+import { focusTarget, isBackKey } from './focus';
+import { FittedTitle } from './FittedTitle';
+import { Artwork, Keyboard, StateMessage } from './Theater';
+import { call, message } from './model';
+
+type Kind = 'movie' | 'tv';
+type Feed = 'trending' | Kind | 'requests';
+type Connection = { address: string; name: string; partial: boolean; specials: boolean };
+type Season = { seasonNumber: number; status: number; episodeCount?: number };
+type MemberRequest = {
+  id: number;
+  type: Kind;
+  status: number;
+  is4k?: boolean;
+  seasons?: Season[];
+  media: { tmdbId: number; mediaType?: Kind; status: number };
+  titleInfo?: Title;
+};
+type Title = {
+  id: number;
+  mediaType: Kind;
+  name?: string;
+  title?: string;
+  overview?: string;
+  posterPath?: string;
+  backdropPath?: string;
+  releaseDate?: string;
+  firstAirDate?: string;
+  seasons?: Season[];
+  mediaInfo?: { status: number; seasons?: Season[]; requests?: MemberRequest[] };
+};
+type TitlePage = { results: Title[]; totalPages: number };
+type RequestPage = { results: MemberRequest[]; more: boolean; consumed: number };
+
+const feeds: { key: Feed; label: string }[] = [
+  { key: 'trending', label: 'Trending' },
+  { key: 'movie', label: 'Movies' },
+  { key: 'tv', label: 'TV shows' },
+  { key: 'requests', label: 'My requests' },
+];
+const mediaStatus = [
+  '',
+  '',
+  'Requested',
+  'Processing',
+  'Partially available',
+  'In Jellyfin',
+  'Blocked by Seerr',
+];
+const requestStatus = ['Request sent', 'Awaiting approval', 'Approved', 'Declined', 'Failed', 'Completed'];
+const nameOf = (title: Title) =>
+  title.title || title.name || (title.mediaType === 'tv' ? 'TV show' : 'Movie');
+const focusId = (title: Title) => 'seerr-' + title.mediaType + '-' + title.id;
+const seasonLabel = (number: number) => (number === 0 ? 'Specials' : 'Season ' + number);
+const titleMeta = (title: Title) =>
+  [title.mediaType === 'tv' ? 'TV show' : 'Movie', (title.releaseDate || title.firstAirDate)?.slice(0, 4)]
+    .filter(Boolean)
+    .join(' · ');
+const art = (path?: string, size = 'w500') =>
+  path && /^\/[A-Za-z0-9_-]+\.(jpg|png|webp)$/.test(path)
+    ? 'https://image.tmdb.org/t/p/' + size + path
+    : undefined;
+const activeSeason = (status?: number) => status !== undefined && status >= 2 && status <= 5;
+
+function seasonsOf(title: Title, specials: boolean) {
+  const requested = new Set(
+    title.mediaInfo?.requests
+      ?.filter((request) => !request.is4k && [1, 2, 5].includes(request.status))
+      .flatMap((request) => (request.seasons || []).filter((season) => [1, 2, 5].includes(season.status)))
+      .map((season) => season.seasonNumber),
+  );
+  const available = new Map(
+    title.mediaInfo?.seasons?.map((season) => [season.seasonNumber, season.status]),
+  );
+  return (title.seasons || [])
+    .filter((season) => season.seasonNumber >= (specials ? 0 : 1) && (season.episodeCount ?? 1) > 0)
+    .map(({ seasonNumber }) => {
+      const existing = available.get(seasonNumber);
+      return {
+        seasonNumber,
+        status: activeSeason(existing) ? existing! : requested.has(seasonNumber) ? 2 : 0,
+      };
+    })
+    .sort((a, b) => a.seasonNumber - b.seasonNumber);
+}
+
+export function Seerr({ username }: { username: string }) {
+  const [connection, setConnection] = useState<Connection | null>();
+  const [configuring, setConfiguring] = useState(false);
+  const [connectionError, setConnectionError] = useState('');
+  const [opening, setOpening] = useState(true);
+  const [feed, setFeed] = useState<Feed>('trending');
+  const [draft, setDraft] = useState('');
+  const [query, setQuery] = useState('');
+  const [keyboard, setKeyboard] = useState(false);
+  const [titles, setTitles] = useState<Title[]>([]);
+  const [requests, setRequests] = useState<MemberRequest[]>([]);
+  const [more, setMore] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [refresh, setRefresh] = useState(0);
+  const [selected, setSelected] = useState<{ title: Title; from: string }>();
+  const restore = useRef<string>(undefined);
+  const root = useRef<HTMLElement>(null);
+  const position = useRef(1);
+  const sequence = useRef(0);
+
+  function readConnection() {
+    setOpening(true);
+    setConnectionError('');
+    void call<Connection | null>('seerr_connection')
+      .then(setConnection)
+      .catch((reason) => setConnectionError(message(reason)))
+      .finally(() => setOpening(false));
+  }
+  useEffect(readConnection, []);
+
+  async function load(append = false) {
+    const current = ++sequence.current;
+    const page = append ? position.current : feed === 'requests' ? 0 : 1;
+    if (!append) {
+      setTitles([]);
+      setRequests([]);
+      setMore(false);
+    }
+    setBusy(true);
+    setError('');
+    try {
+      if (feed === 'requests') {
+        const result = await call<RequestPage>('seerr_requests', { offset: page });
+        if (current !== sequence.current) return;
+        setRequests((prior) => [
+          ...new Map([...prior, ...result.results].map((entry) => [entry.id, entry])).values(),
+        ]);
+        setMore(result.more && result.consumed > 0);
+        position.current = page + result.consumed;
+      } else {
+        const result = await call<TitlePage>('seerr_browse', { feed, query, page });
+        if (current !== sequence.current) return;
+        setTitles((prior) => [
+          ...new Map([...prior, ...result.results].map((entry) => [focusId(entry), entry])).values(),
+        ]);
+        setMore(result.totalPages > page);
+        position.current = page + 1;
+      }
+    } catch (reason) {
+      if (current === sequence.current) setError(message(reason));
+    } finally {
+      if (current === sequence.current) setBusy(false);
+    }
+  }
+
+  useEffect(() => {
+    if (connection && !configuring) void load();
+    return () => {
+      sequence.current++;
+    };
+  }, [connection, configuring, feed, query, refresh]);
+
+  useEffect(() => {
+    if (selected || !restore.current) return;
+    if (focusTarget(restore.current, false) || (!busy && focusTarget())) restore.current = undefined;
+  }, [selected, busy, titles, requests]);
+
+  function top() {
+    root.current?.closest('.content')?.scrollTo(0, 0);
+  }
+  function open(title: Title, from = focusId(title)) {
+    setSelected({ title, from });
+    top();
+  }
+  function close(sent: boolean) {
+    restore.current = selected?.from;
+    if (sent) setRefresh((value) => value + 1);
+    setSelected(undefined);
+  }
+  function search() {
+    if (feed === 'requests') setFeed('trending');
+    if (query === draft.trim()) setRefresh((value) => value + 1);
+    setQuery(draft.trim());
+    setKeyboard(false);
+  }
+  function changeFeed(next: Feed) {
+    if (next === feed && !query) return;
+    setFeed(next);
+    setDraft('');
+    setQuery('');
+    setKeyboard(false);
+  }
+
+  const hasContent = feed === 'requests' ? requests.length > 0 : titles.length > 0;
+  return (
+    <section
+      ref={root}
+      className="seerr"
+      aria-label="Seerr Discover"
+      onKeyDown={(event) => {
+        if (!isBackKey(event.key) || event.defaultPrevented) return;
+        if (keyboard) {
+          setKeyboard(false);
+          focusTarget('seerr-keyboard');
+        } else if (configuring) {
+          setConfiguring(false);
+          requestAnimationFrame(() => focusTarget('seerr-connection'));
+        } else return;
+        event.preventDefault();
+        event.stopPropagation();
+      }}
+    >
+      {opening ? (
+        <StateMessage title="Opening Discover…" />
+      ) : connectionError ? (
+        <StateMessage
+          title="Couldn’t open Discover"
+          body={connectionError}
+          action={
+            <button className="pill secondary" data-initial onClick={readConnection}>
+              Retry
+            </button>
+          }
+        />
+      ) : !connection || configuring ? (
+        <SeerrSetup
+          key={connection?.address ?? 'new'}
+          connection={connection ?? undefined}
+          username={username}
+          close={
+            connection
+              ? () => {
+                  setConfiguring(false);
+                  requestAnimationFrame(() => focusTarget('seerr-connection'));
+                }
+              : undefined
+          }
+          saved={(next) => {
+            setConnection(next);
+            setConfiguring(false);
+            setFeed('trending');
+            setDraft('');
+            setQuery('');
+            requestAnimationFrame(() => focusTarget());
+          }}
+        />
+      ) : (
+        <>
+          {selected && (
+            <SeerrDetails
+              title={selected.title}
+              connection={connection}
+              close={close}
+              showRequests={() => {
+                close(false);
+                setRefresh((value) => value + 1);
+                changeFeed('requests');
+                requestAnimationFrame(() => focusTarget('seerr-tab-requests'));
+              }}
+            />
+          )}
+          <div className="page seerr-page" hidden={!!selected}>
+            <header className="page-header seerr-header">
+              <h1>Discover</h1>
+              <button
+                className="pill secondary"
+                data-focus-id="seerr-connection"
+                onClick={() => {
+                  setConfiguring(true);
+                  top();
+                }}
+              >
+                <Link2 /> Seerr connection
+              </button>
+            </header>
+            <div className="seerr-controls">
+              <nav className="choice-list seerr-tabs" aria-label="Discover collections" data-focus-row>
+                {feeds.map(({ key, label }) => (
+                  <button
+                    key={key}
+                    className="choice"
+                    aria-pressed={feed === key && !query}
+                    data-initial={key === 'trending' ? true : undefined}
+                    data-focus-id={'seerr-tab-' + key}
+                    onClick={() => changeFeed(key)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </nav>
+              <form
+                className="seerr-search"
+                aria-label="Search Seerr"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  search();
+                }}
+              >
+                <input
+                  aria-label="Search movies and shows"
+                  placeholder="Search Seerr"
+                  value={draft}
+                  data-remote-text
+                  data-focus-id="seerr-search"
+                  onChange={(event) => setDraft(event.target.value)}
+                />
+                <button className="icon-button" type="submit" aria-label="Search Seerr">
+                  <Search />
+                </button>
+                {draft && (
+                  <button
+                    type="button"
+                    className="icon-button"
+                    aria-label="Clear search"
+                    onClick={() => {
+                      setDraft('');
+                      setQuery('');
+                      focusTarget('seerr-search');
+                    }}
+                  >
+                    <X />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label="On-screen keyboard"
+                  aria-expanded={keyboard}
+                  data-focus-id="seerr-keyboard"
+                  onClick={() => {
+                    setKeyboard(!keyboard);
+                    if (!keyboard) requestAnimationFrame(() => focusTarget('keyboard-start'));
+                  }}
+                >
+                  <KeyboardIcon />
+                </button>
+              </form>
+            </div>
+            {keyboard && (
+              <Keyboard
+                query={draft}
+                setQuery={setDraft}
+                close={() => {
+                  search();
+                  requestAnimationFrame(() => focusTarget('seerr-search'));
+                }}
+              />
+            )}
+            {query && <h2 className="seerr-results">Results for “{query}”</h2>}
+            {feed === 'requests' ? (
+              <div className="seerr-requests">
+                {requests.map((request) => {
+                  const title = request.titleInfo ?? {
+                    id: request.media?.tmdbId,
+                    mediaType: request.type || request.media?.mediaType,
+                    mediaInfo: { status: request.media?.status },
+                  };
+                  return (
+                    <button
+                      className="seerr-request-row"
+                      key={request.id}
+                      data-focus-id={'seerr-request-' + request.id}
+                      disabled={!title.id}
+                      onClick={() => open(title, 'seerr-request-' + request.id)}
+                    >
+                      <Artwork src={art(title.posterPath)} />
+                      <span className="seerr-request-name">
+                        <strong>{nameOf(title)}</strong>
+                        <span>
+                          {request.seasons?.length
+                            ? request.seasons.map((season) => seasonLabel(season.seasonNumber)).join(', ')
+                            : titleMeta(title)}
+                        </span>
+                      </span>
+                      <Status
+                        status={requestStatus[request.status] ?? requestStatus[0]}
+                        good={[2, 5].includes(request.status)}
+                      />
+                      <ArrowRight />
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="tiles seerr-tiles">
+                {titles.map((title) => (
+                  <button
+                    className="seerr-tile"
+                    key={focusId(title)}
+                    data-focus-id={focusId(title)}
+                    onClick={() => open(title)}
+                  >
+                    <div className="seerr-poster">
+                      <Artwork src={art(title.posterPath)} />
+                      <Status
+                        status={mediaStatus[title.mediaInfo?.status ?? 0]}
+                        good={title.mediaInfo?.status === 5}
+                      />
+                    </div>
+                    <strong>{nameOf(title)}</strong>
+                    <span>{titleMeta(title)}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+            {error ? (
+              <StateMessage
+                title="Couldn’t load from Seerr"
+                body={error}
+                action={
+                  <button className="pill secondary" onClick={() => void load(hasContent)}>
+                    Retry
+                  </button>
+                }
+              />
+            ) : busy ? (
+              <p className="seerr-hint" role="status">
+                Loading from Seerr…
+              </p>
+            ) : !hasContent && !more ? (
+              <StateMessage
+                title={feed === 'requests' ? 'No requests yet' : 'No titles found'}
+                body={
+                  feed === 'requests'
+                    ? 'New requests and their approval status will appear here.'
+                    : undefined
+                }
+              />
+            ) : (
+              more && (
+                <button className="pill secondary" onClick={() => void load(true)}>
+                  Load more <ArrowRight />
+                </button>
+              )
+            )}
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
+function Status({ status, good = false }: { status?: string; good?: boolean }) {
+  return status ? <span className={good ? 'seerr-status is-good' : 'seerr-status'}>{status}</span> : null;
+}
+
+function SeerrSetup({
+  connection,
+  username,
+  close,
+  saved,
+}: {
+  connection?: Connection;
+  username: string;
+  close?: () => void;
+  saved: (connection: Connection | null) => void;
+}) {
+  const [editing, setEditing] = useState(!connection);
+  const [address, setAddress] = useState(connection?.address || 'http://localhost:5055');
+  const [local, setLocal] = useState(false);
+  const [account, setAccount] = useState(username);
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    focusTarget(editing ? 'seerr-address' : 'seerr-reconnect');
+  }, [editing]);
+
+  async function signIn(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy || !address.trim() || !account.trim()) return;
+    setBusy(true);
+    setError('');
+    try {
+      saved(await call<Connection>('seerr_connect', { address, account, password, local }));
+    } catch (reason) {
+      setError(message(reason));
+      setBusy(false);
+      requestAnimationFrame(() => focusTarget('seerr-password'));
+    } finally {
+      setPassword('');
+    }
+  }
+
+  async function disconnect() {
+    setBusy(true);
+    try {
+      await call('seerr_disconnect');
+      saved(null);
+    } catch (reason) {
+      setError(message(reason));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="page seerr-setup">
+      {close && (
+        <button className="pill quiet" disabled={busy} onClick={close}>
+          <ArrowLeft /> Back
+        </button>
+      )}
+      <div className="seerr-setup-card">
+        <Compass className="seerr-setup-mark" aria-hidden="true" />
+        <h1>{editing ? 'Connect to Seerr' : 'Seerr connection'}</h1>
+        {editing ? (
+          <>
+            <p>Find movies and shows and request them for your Jellyfin library.</p>
+            <form className="seerr-form" onSubmit={(event) => void signIn(event)}>
+              <label>
+                Seerr address
+                <input
+                  data-initial
+                  data-focus-id="seerr-address"
+                  data-remote-text
+                  required
+                  value={address}
+                  onChange={(event) => setAddress(event.target.value)}
+                  disabled={busy}
+                  autoComplete="url"
+                />
+              </label>
+              <div className="choice-list" data-focus-row>
+                <button
+                  type="button"
+                  className="choice"
+                  aria-pressed={!local}
+                  disabled={busy}
+                  onClick={() => {
+                    setLocal(false);
+                    setAccount(username);
+                  }}
+                >
+                  Jellyfin account
+                </button>
+                <button
+                  type="button"
+                  className="choice"
+                  aria-pressed={local}
+                  disabled={busy}
+                  onClick={() => {
+                    setLocal(true);
+                    setAccount('');
+                  }}
+                >
+                  Seerr account
+                </button>
+              </div>
+              <label>
+                {local ? 'Seerr email address' : 'Jellyfin username'}
+                <input
+                  data-remote-text
+                  required
+                  value={account}
+                  type={local ? 'email' : 'text'}
+                  onChange={(event) => setAccount(event.target.value)}
+                  disabled={busy}
+                  autoComplete="username"
+                />
+              </label>
+              <label>
+                Password
+                <input
+                  data-focus-id="seerr-password"
+                  data-remote-text
+                  required={local}
+                  value={password}
+                  type="password"
+                  onChange={(event) => setPassword(event.target.value)}
+                  disabled={busy}
+                  autoComplete="current-password"
+                />
+              </label>
+              <button className="pill primary" disabled={busy}>
+                {busy ? 'Signing in…' : 'Sign in'} <ArrowRight />
+              </button>
+            </form>
+          </>
+        ) : (
+          <>
+            <p>
+              <strong>{connection?.name}</strong>
+              <br />
+              {connection?.address}
+            </p>
+            <div className="seerr-actions" data-focus-row>
+              <button
+                className="pill primary"
+                data-initial
+                data-focus-id="seerr-reconnect"
+                disabled={busy}
+                onClick={() => setEditing(true)}
+              >
+                Sign in again
+              </button>
+              <button className="pill secondary" disabled={busy} onClick={() => void disconnect()}>
+                Disconnect
+              </button>
+            </div>
+          </>
+        )}
+        {error && (
+          <p className="seerr-error" role="alert">
+            {error}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function SeerrDetails({
+  title,
+  connection,
+  close,
+  showRequests,
+}: {
+  title: Title;
+  connection: Connection;
+  close: (submitted: boolean) => void;
+  showRequests: () => void;
+}) {
+  const [details, setDetails] = useState(title);
+  const [chosen, setChosen] = useState<number[]>([]);
+  const [busy, setBusy] = useState(true);
+  const [ready, setReady] = useState(false);
+  const [error, setError] = useState('');
+  const [refresh, setRefresh] = useState(0);
+  const [confirm, setConfirm] = useState(false);
+  const [receipt, setReceipt] = useState<number>();
+  const seasons = seasonsOf(details, connection.specials);
+  const series = title.mediaType === 'tv';
+  const chooseSeasons = series && connection.partial;
+  const status = details.mediaInfo?.status ?? 0;
+  const eligible =
+    status !== 5 &&
+    status !== 6 &&
+    (series ? seasons.some((season) => !activeSeason(season.status)) : !activeSeason(status));
+
+  useEffect(() => {
+    let live = true;
+    setBusy(true);
+    setError('');
+    void call<Title>('seerr_title', { kind: title.mediaType, id: title.id })
+      .then((data) => {
+        if (!live) return;
+        setDetails(data);
+        setReady(true);
+        setChosen(
+          seasonsOf(data, connection.specials)
+            .filter((season) => !activeSeason(season.status))
+            .map((season) => season.seasonNumber),
+        );
+      })
+      .catch((reason) => live && setError(message(reason)))
+      .finally(() => live && setBusy(false));
+    return () => {
+      live = false;
+    };
+  }, [title, connection.specials, refresh]);
+
+  useEffect(() => {
+    focusTarget('seerr-detail-back');
+  }, []);
+  useEffect(() => {
+    if (confirm) focusTarget('seerr-cancel');
+  }, [confirm]);
+  useEffect(() => {
+    if (receipt !== undefined) focusTarget('seerr-view-requests');
+  }, [receipt]);
+
+  function cancel() {
+    setConfirm(false);
+    requestAnimationFrame(() => focusTarget('seerr-send'));
+  }
+  async function send() {
+    if (busy || !eligible || (chooseSeasons && !chosen.length)) return;
+    setConfirm(false);
+    setBusy(true);
+    setError('');
+    try {
+      const result = await call<{ status: number }>('seerr_request', {
+        kind: title.mediaType,
+        id: title.id,
+        seasons: [...chosen].sort((a, b) => a - b),
+      });
+      setReceipt(result.status ?? 0);
+    } catch (reason) {
+      setError(message(reason));
+      requestAnimationFrame(() => focusTarget('seerr-send'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const action = !series
+    ? 'Request movie'
+    : chooseSeasons
+      ? `Request ${chosen.length} ${chosen.length === 1 ? 'season' : 'seasons'}`
+      : 'Request series';
+  const artwork = art(details.backdropPath, 'w1280') || art(details.posterPath);
+  return (
+    <div
+      className="seerr-detail"
+      onKeyDown={(event) => {
+        if (!isBackKey(event.key)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (confirm) cancel();
+        else if (!busy || !ready) close(receipt !== undefined);
+      }}
+    >
+      <div inert={confirm}>
+        <section className="hero seerr-hero">
+          {artwork && <Artwork src={artwork} className="hero-image" />}
+          <div className="hero-content">
+            <button
+              className="pill quiet"
+              data-initial
+              data-focus-id="seerr-detail-back"
+              disabled={busy && ready}
+              onClick={() => close(receipt !== undefined)}
+            >
+              <ArrowLeft /> Back to Discover
+            </button>
+            <p className="seerr-kind">{titleMeta(details)}</p>
+            <FittedTitle text={nameOf(details)} />
+            {details.overview && <p className="seerr-overview">{details.overview}</p>}
+            <Status status={mediaStatus[status]} good={status === 5} />
+          </div>
+        </section>
+        <div className="seerr-detail-actions">
+          {error && (
+            <p className="seerr-error" role="alert">
+              {error}
+            </p>
+          )}
+          {busy && !ready && (
+            <p role="status" className="seerr-hint">
+              Loading from Seerr…
+            </p>
+          )}
+          {!ready && !busy && (
+            <button className="pill secondary" onClick={() => setRefresh((value) => value + 1)}>
+              Retry
+            </button>
+          )}
+          {ready && chooseSeasons && seasons.length > 0 && (
+            <div>
+              <h2>Choose seasons</h2>
+              <div className="choice-list seerr-season-list" aria-label="Seasons">
+                {seasons.map((season) => {
+                  const enabled = eligible && !activeSeason(season.status);
+                  const pressed = chosen.includes(season.seasonNumber);
+                  return (
+                    <button
+                      key={season.seasonNumber}
+                      className="choice"
+                      aria-pressed={pressed}
+                      disabled={!enabled || busy || receipt !== undefined}
+                      onClick={() =>
+                        setChosen((list) =>
+                          pressed
+                            ? list.filter((number) => number !== season.seasonNumber)
+                            : [...list, season.seasonNumber],
+                        )
+                      }
+                    >
+                      {!enabled ? null : pressed ? <Check /> : <span className="seerr-check" />}
+                      {seasonLabel(season.seasonNumber)}
+                      {season.status > 0 && (
+                        <span className="seerr-muted">{mediaStatus[season.status]}</span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+          {receipt !== undefined ? (
+            <div className="seerr-receipt" role="status">
+              <Check />
+              <div>
+                <strong>Request sent</strong>
+                <p>{requestStatus[receipt] ?? requestStatus[0]}</p>
+              </div>
+              <button className="pill secondary" data-focus-id="seerr-view-requests" onClick={showRequests}>
+                My requests <ArrowRight />
+              </button>
+            </div>
+          ) : ready && eligible ? (
+            <button
+              className="pill primary"
+              data-focus-id="seerr-send"
+              disabled={busy || (chooseSeasons && !chosen.length)}
+              onClick={() => setConfirm(true)}
+            >
+              {busy ? 'Sending request…' : action} <ArrowRight />
+            </button>
+          ) : (
+            ready &&
+            series &&
+            !mediaStatus[status] && <p className="seerr-hint">No seasons available to request</p>
+          )}
+        </div>
+      </div>
+      {confirm && (
+        <Confirm
+          title={nameOf(details)}
+          selection={
+            series
+              ? chooseSeasons
+                ? [...chosen]
+                    .sort((a, b) => a - b)
+                    .map(seasonLabel)
+                    .join(', ')
+                : 'All seasons'
+              : undefined
+          }
+          cancel={cancel}
+          send={() => void send()}
+        />
+      )}
+    </div>
+  );
+}
+
+function Confirm({
+  title,
+  selection,
+  cancel,
+  send,
+}: {
+  title: string;
+  selection?: ReactNode;
+  cancel: () => void;
+  send: () => void;
+}) {
+  return (
+    <div className="seerr-modal">
+      <section
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="seerr-confirm"
+        data-focus-scope="active"
+        onKeyDown={(event) => {
+          if (event.key !== 'Tab') return;
+          const buttons = event.currentTarget.querySelectorAll('button');
+          const first = buttons[0];
+          const last = buttons[buttons.length - 1];
+          if (event.target !== (event.shiftKey ? first : last)) return;
+          event.preventDefault();
+          (event.shiftKey ? last : first).focus();
+        }}
+      >
+        <h2 id="seerr-confirm">Request {title}?</h2>
+        {selection && <p className="seerr-selection">{selection}</p>}
+        <p>Seerr will add this to My requests. Your account’s approval rules apply.</p>
+        <div className="seerr-actions" data-focus-row>
+          <button className="pill secondary" data-focus-id="seerr-cancel" onClick={cancel}>
+            Cancel
+          </button>
+          <button className="pill primary" onClick={send}>
+            Send request <ArrowRight />
+          </button>
+        </div>
+      </section>
+    </div>
+  );
+}

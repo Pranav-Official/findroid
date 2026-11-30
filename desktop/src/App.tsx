@@ -27,6 +27,7 @@ import {
   ChoiceList,
 } from './Theater';
 import { Settings } from './Settings';
+import { Seerr } from './Seerr';
 import { Player, type Playing } from './Player';
 import {
   call,
@@ -43,13 +44,14 @@ import {
 } from './model';
 
 type Route =
-  | { view: 'home' | 'library' | 'search' | 'saved' | 'downloads' | 'settings' | 'login' }
+  | { view: 'home' | 'library' | 'discover' | 'search' | 'saved' | 'downloads' | 'settings' | 'login' }
   | { view: 'details'; item: Item };
 const initialRoute: Route = { view: 'home' };
 const emptyHome: Home = { libraries: [], resume: [], next: [], latest: [], later: [], suggestions: [] };
 const functionBar = [
   { view: 'home', label: 'Home' },
   { view: 'library', label: 'Library' },
+  { view: 'discover', label: 'Discover' },
   { view: 'saved', label: 'My list' },
   { view: 'downloads', label: 'Downloads' },
 ] as const;
@@ -334,6 +336,7 @@ export function App() {
             {backgroundView === 'library' && (
               <Browse libraries={home.libraries} onOpen={open} refresh={refresh} />
             )}
+            {backgroundView === 'discover' && <Seerr key={profile.id} username={profile.user} />}
             {backgroundView === 'search' && <Browse search onOpen={open} refresh={refresh} />}
             {backgroundView === 'saved' && <Saved later={home.later} onOpen={open} refresh={refresh} />}
             {backgroundView === 'downloads' && (

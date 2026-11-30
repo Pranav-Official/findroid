@@ -51,6 +51,8 @@ pub struct Profile {
     pub token: String,
     pub admin: bool,
     #[serde(default)]
+    pub seerr: Option<crate::seerr::Connection>,
+    #[serde(default)]
     pub preferences: Preferences,
     #[serde(default)]
     pub later: Vec<Value>,

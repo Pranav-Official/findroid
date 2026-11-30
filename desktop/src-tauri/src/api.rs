@@ -165,6 +165,7 @@ fn store_account(app: &App, server: String, server_name: String, data: Value) ->
                 server_name: String::new(),
                 user: String::new(),
                 admin: false,
+                seerr: None,
                 preferences: Preferences::default(),
                 later: Vec::new(),
                 downloads: Vec::new(),
