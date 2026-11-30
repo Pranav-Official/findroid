@@ -22,6 +22,8 @@ import { focusTarget, isBackKey } from './focus';
 import { FittedTitle } from './FittedTitle';
 import { Artwork, Keyboard, StateMessage } from './Theater';
 import { call, message } from './model';
+import { SeerrFilters, filterCount, type Filters } from './SeerrFilters';
+import { DetailSummary, SeerrMetadata, type RichMetadata } from './SeerrMetadata';
 
 type Kind = 'movie' | 'tv';
 type Feed = 'trending' | Kind | 'requests';
@@ -43,7 +45,7 @@ type MemberRequest = {
   media: { tmdbId: number; mediaType?: Kind; status: number };
   titleInfo?: Title;
 };
-type Title = {
+export type Title = RichMetadata & {
   id: number;
   mediaType: Kind;
   name?: string;
@@ -51,7 +53,7 @@ type Title = {
   overview?: string;
   posterPath?: string;
   backdropPath?: string;
-  keywords?: { id: number }[];
+  keywords?: { id: number; name: string }[];
   releaseDate?: string;
   firstAirDate?: string;
   seasons?: Season[];
@@ -126,6 +128,9 @@ export function Seerr({ username }: { username: string }) {
   const [opening, setOpening] = useState(true);
   const [feed, setFeed] = useState<Feed>('trending');
   const [draft, setDraft] = useState('');
+  const [filters, setFilters] = useState<{ movie: Filters; tv: Filters }>({ movie: {}, tv: {} });
+  const [filterOpen, setFilterOpen] = useState(false);
+  const activeFilters = feed === 'movie' || feed === 'tv' ? filters[feed] : undefined;
   const [query, setQuery] = useState('');
   const [keyboard, setKeyboard] = useState(false);
   const [titles, setTitles] = useState<Title[]>([]);
@@ -136,6 +141,7 @@ export function Seerr({ username }: { username: string }) {
   const [refresh, setRefresh] = useState(0);
   const [selected, setSelected] = useState<{ title: Title; from: string }>();
   const restore = useRef<string>(undefined);
+  const detailHistory = useRef<{ title: Title; from: string }[]>([]);
   const root = useRef<HTMLElement>(null);
   const pageEnd = useRef<HTMLDivElement>(null);
   const loading = useRef(false);
@@ -176,7 +182,12 @@ export function Seerr({ username }: { username: string }) {
           setMore(result.more && result.consumed > 0);
           position.current = page + result.consumed;
         } else {
-          const result = await call<TitlePage>('seerr_browse', { feed, query, page });
+          const result = await call<TitlePage>('seerr_browse', {
+            feed,
+            query,
+            page,
+            filters: activeFilters,
+          });
           if (current !== sequence.current) return;
           setTitles((prior) => [
             ...new Map([...prior, ...result.results].map((entry) => [focusId(entry), entry])).values(),
@@ -193,7 +204,7 @@ export function Seerr({ username }: { username: string }) {
         }
       }
     },
-    [feed, query],
+    [feed, query, activeFilters],
   );
 
   useEffect(() => {
@@ -233,13 +244,16 @@ export function Seerr({ username }: { username: string }) {
     root.current?.closest('.content')?.scrollTo(0, 0);
   }
   function open(title: Title, from = focusId(title)) {
+    if (selected) detailHistory.current.push(selected);
     setSelected({ title, from });
     top();
   }
   function close(sent: boolean) {
     restore.current = selected?.from;
     if (sent) setRefresh((value) => value + 1);
-    setSelected(undefined);
+    const previous = detailHistory.current.pop();
+    setSelected(previous);
+    if (previous) top();
   }
   function search() {
     if (feed === 'requests') setFeed('trending');
@@ -312,11 +326,14 @@ export function Seerr({ username }: { username: string }) {
         <>
           {selected && (
             <SeerrDetails
+              key={focusId(selected.title)}
+              open={open}
               title={selected.title}
               connection={connection}
               close={close}
               showRequests={() => {
-                close(false);
+                detailHistory.current = [];
+                setSelected(undefined);
                 setRefresh((value) => value + 1);
                 changeFeed('requests');
                 requestAnimationFrame(() => focusTarget('seerr-tab-requests'));
@@ -400,6 +417,41 @@ export function Seerr({ username }: { username: string }) {
                 </button>
               </form>
             </div>
+            {!query && (feed === 'movie' || feed === 'tv') && (
+              <div className="seerr-filter-bar">
+                <button
+                  className="pill secondary"
+                  data-focus-id="seerr-filters"
+                  onClick={() => setFilterOpen(true)}
+                >
+                  Filters{filterCount(filters[feed]) ? ` · ${filterCount(filters[feed])} active` : ''}
+                </button>
+                {filterCount(filters[feed]) > 0 && (
+                  <button
+                    className="pill quiet"
+                    onClick={() => setFilters((old) => ({ ...old, [feed]: {} }))}
+                  >
+                    Clear filters
+                  </button>
+                )}
+              </div>
+            )}
+            {filterOpen && (feed === 'movie' || feed === 'tv') && (
+              <SeerrFilters
+                kind={feed}
+                value={filters[feed]}
+                close={() => {
+                  setFilterOpen(false);
+                  requestAnimationFrame(() => focusTarget('seerr-filters'));
+                }}
+                apply={(value) => {
+                  setFilters((old) => ({ ...old, [feed]: value }));
+                  setFilterOpen(false);
+                  top();
+                  requestAnimationFrame(() => focusTarget('seerr-filters'));
+                }}
+              />
+            )}
             {keyboard && (
               <Keyboard
                 query={draft}
@@ -747,12 +799,14 @@ function SeerrSetup({
 }
 
 function SeerrDetails({
+  open,
   title,
   connection,
   close,
   showRequests,
 }: {
   title: Title;
+  open: (title: Title) => void;
   connection: Connection;
   close: (submitted: boolean) => void;
   showRequests: () => void;
@@ -872,6 +926,7 @@ function SeerrDetails({
             </button>
             <p className="seerr-kind">{titleMeta(details)}</p>
             <FittedTitle text={nameOf(details)} />
+            <DetailSummary title={details} />
             {details.overview && <p className="seerr-overview">{details.overview}</p>}
             <Status status={mediaStatus[status]} good={status === 5} />
           </div>
@@ -950,6 +1005,7 @@ function SeerrDetails({
             !mediaStatus[status] && <p className="seerr-hint">No seasons available to request</p>
           )}
         </div>
+        {ready && <SeerrMetadata title={details} open={open} />}
       </div>
       {confirm && (
         <Confirm

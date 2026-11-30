@@ -63,6 +63,7 @@ internal data class SeerrTitle(
     val status: Int,
     val seasons: List<SeerrSeason>,
     val anime: Boolean = false,
+    val metadata: String = "{}",
 ) {
     val key
         get() = "$kind-$id"
@@ -287,9 +288,11 @@ constructor(@ApplicationContext context: Context, private val jellyfin: Jellyfin
         feed: SeerrFeed,
         query: String,
         page: Int,
+        filters: Map<String, String> = emptyMap(),
     ): SeerrPage<SeerrTitle> {
         val params = mutableMapOf("page" to page.toString())
         if (query.isNotBlank()) params["query"] = query
+        else if (feed in listOf(SeerrFeed.Movies, SeerrFeed.Shows)) params.putAll(filters)
         val data =
             fetch(
                 endpoint(connection),
@@ -306,6 +309,75 @@ constructor(@ApplicationContext context: Context, private val jellyfin: Jellyfin
         val data = fetch(endpoint(connection), connection.cookies, "$kind/$id")
         return data.toTitle(kind, connection.specials)
             ?: throw IOException("Seerr did not return this title.")
+    }
+
+    suspend fun filterOptions(
+        connection: SeerrConnection,
+        kind: String,
+        section: String,
+        query: String = "",
+        region: String = "US",
+    ): JSONObject {
+        require(kind in listOf("movie", "tv"))
+        val path =
+            when (section) {
+                "genres",
+                "certifications" -> "$section/$kind"
+                "languages" -> "languages"
+                "regions" -> "watchproviders/regions"
+                "providers" -> "watchproviders/${if (kind == "movie") "movies" else "tv"}"
+                "keywords" -> "search/keyword"
+                "company" -> "search/company"
+                else -> error("Unsupported filter options")
+            }
+        val params =
+            when (section) {
+                "keywords",
+                "company" -> mapOf("query" to query)
+                "providers" -> mapOf("watchRegion" to region)
+                else -> emptyMap()
+            }
+        return fetchDecoded(endpoint(connection), connection.cookies, path, params) {
+            if (it.trimStart().startsWith("[")) JSONObject().put("results", JSONArray(it))
+            else JSONObject(it)
+        }
+    }
+
+    suspend fun details(
+        connection: SeerrConnection,
+        kind: String,
+        id: Int,
+        section: String,
+        number: Int = 0,
+        page: Int = 1,
+    ): JSONObject {
+        require(kind in listOf("movie", "tv") && id > 0)
+        val path =
+            when (section) {
+                "recommendations",
+                "similar" -> "$kind/$id/$section"
+                "ratings" -> if (kind == "movie") "movie/$id/ratingscombined" else "tv/$id/ratings"
+                "person" -> "person/$id"
+                "credits" -> "person/$id/combined_credits"
+                "collection" -> "collection/$id"
+                "season" -> {
+                    require(kind == "tv" && number >= 0)
+                    "tv/$id/season/$number"
+                }
+                else -> error("Unsupported detail section")
+            }
+        return try {
+            fetch(
+                endpoint(connection),
+                connection.cookies,
+                path,
+                if (section in listOf("recommendations", "similar"))
+                    mapOf("page" to page.toString())
+                else emptyMap(),
+            )
+        } catch (error: SeerrHttpError) {
+            if (section == "ratings" && error.status == 404) JSONObject() else throw error
+        }
     }
 
     suspend fun quality(connection: SeerrConnection, title: SeerrTitle): SeerrQuality? {
@@ -658,7 +730,7 @@ private val artworkPath = Regex("/[A-Za-z0-9_-]+\\.(jpg|png|webp)")
 private fun JSONObject.artwork(field: String, size: String) =
     nonBlank(field)?.takeIf(artworkPath::matches)?.let { "https://image.tmdb.org/t/p/$size$it" }
 
-private fun JSONObject.toTitle(defaultKind: String?, specials: Boolean): SeerrTitle? {
+internal fun JSONObject.toTitle(defaultKind: String?, specials: Boolean): SeerrTitle? {
     val kind = nonBlank("mediaType") ?: defaultKind ?: return null
     val id = optInt("id")
     if (kind !in listOf("movie", "tv") || id <= 0) return null
@@ -699,5 +771,6 @@ private fun JSONObject.toTitle(defaultKind: String?, specials: Boolean): SeerrTi
             .distinctBy { it.number }
             .sortedBy { it.number },
         anime = kind == "tv" && objects("keywords").any { it.optInt("id") == 210024 },
+        metadata = toString(),
     )
 }

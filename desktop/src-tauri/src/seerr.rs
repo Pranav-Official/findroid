@@ -451,6 +451,7 @@ pub async fn seerr_browse(
     feed: String,
     query: String,
     page: u32,
+    filters: Option<BTreeMap<String, String>>,
 ) -> Result<Value> {
     let connection = connected(&app)?;
     let query = query.trim();
@@ -465,7 +466,21 @@ pub async fn seerr_browse(
         }
     };
     let page = page.max(1).to_string();
+    let filters = filters.unwrap_or_default();
+    if filters.keys().any(|k| !FILTER_KEYS.contains(&k.as_str()))
+        || filters.values().any(|v| v.len() > 512)
+    {
+        return Err("Invalid discovery filter.".into());
+    }
     let mut params = vec![("page", page.as_str())];
+    if query.is_empty() && matches!(feed.as_str(), "movie" | "tv") {
+        params.extend(
+            filters
+                .iter()
+                .filter(|(_, v)| !v.is_empty())
+                .map(|(k, v)| (k.as_str(), v.as_str())),
+        );
+    }
     if !query.is_empty() {
         params.push(("query", query));
     }
@@ -494,6 +509,125 @@ pub async fn seerr_title(app: State<'_, App>, kind: String, id: u64) -> Result<V
     let mut title = get(&app, &connection, &format!("{kind}/{id}"), &[]).await?;
     title["mediaType"] = json!(kind);
     Ok(title)
+}
+
+const FILTER_KEYS: &[&str] = &[
+    "sortBy",
+    "primaryReleaseDateGte",
+    "primaryReleaseDateLte",
+    "firstAirDateGte",
+    "firstAirDateLte",
+    "genre",
+    "status",
+    "keywords",
+    "excludeKeywords",
+    "language",
+    "certification",
+    "certificationCountry",
+    "certificationGte",
+    "certificationLte",
+    "withRuntimeGte",
+    "withRuntimeLte",
+    "voteAverageGte",
+    "voteAverageLte",
+    "voteCountGte",
+    "voteCountLte",
+    "watchRegion",
+    "watchProviders",
+    "studio",
+    "network",
+];
+
+#[tauri::command]
+pub async fn seerr_filter_options(
+    app: State<'_, App>,
+    kind: String,
+    section: String,
+    query: Option<String>,
+    region: Option<String>,
+) -> Result<Value> {
+    title_type(&kind, 1)?;
+    let path = match section.as_str() {
+        "genres" => format!("genres/{kind}"),
+        "certifications" => format!("certifications/{kind}"),
+        "languages" | "regions" => {
+            if section == "regions" {
+                "watchproviders/regions".into()
+            } else {
+                "languages".into()
+            }
+        }
+        "providers" => format!(
+            "watchproviders/{}",
+            if kind == "movie" { "movies" } else { "tv" }
+        ),
+        "keywords" => "search/keyword".into(),
+        "company" => "search/company".into(),
+        _ => return Err("Unsupported filter options.".into()),
+    };
+    let query = query.unwrap_or_default();
+    let region = region.unwrap_or_else(|| "US".into());
+    let params = match section.as_str() {
+        "keywords" | "company" => vec![("query", query.as_str())],
+        "providers" => vec![("watchRegion", region.as_str())],
+        _ => vec![],
+    };
+    get(&app, &connected(&app)?, &path, &params).await
+}
+
+// Keep supplemental browsing inside Seerr's read cache and retry policy.
+fn detail_path(kind: &str, id: u64, section: &str, number: Option<u32>) -> Result<String> {
+    title_type(kind, id)?;
+    Ok(match section {
+        "recommendations" | "similar" => format!("{kind}/{id}/{section}"),
+        "ratings" if kind == "movie" => format!("movie/{id}/ratingscombined"),
+        "ratings" => format!("tv/{id}/ratings"),
+        "person" => format!("person/{id}"),
+        "credits" => format!("person/{id}/combined_credits"),
+        "collection" => format!("collection/{id}"),
+        "season" if kind == "tv" => format!("tv/{id}/season/{}", number.ok_or("Choose a season.")?),
+        _ => return Err("Unsupported detail section.".into()),
+    })
+}
+
+#[tauri::command]
+pub async fn seerr_details(
+    app: State<'_, App>,
+    kind: String,
+    id: u64,
+    section: String,
+    number: Option<u32>,
+    page: Option<u32>,
+) -> Result<Value> {
+    let path = detail_path(&kind, id, &section, number)?;
+    let connection = connected(&app)?;
+    let page_value = page.unwrap_or(1).max(1).to_string();
+    let query = if matches!(section.as_str(), "recommendations" | "similar") {
+        vec![("page", page_value.as_str())]
+    } else {
+        vec![]
+    };
+    match get(&app, &connection, &path, &query).await {
+        Err(error) if section == "ratings" && error.contains("HTTP 404.") => Ok(json!({})),
+        result => result,
+    }
+}
+
+#[tauri::command]
+pub fn seerr_open_link(url: String) -> Result<()> {
+    let parsed = reqwest::Url::parse(&url).map_err(|_| "Invalid link.")?;
+    if !matches!(parsed.scheme(), "http" | "https")
+        || parsed.host_str().is_none()
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+    {
+        return Err("Only web links can be opened.".into());
+    }
+    std::process::Command::new("xdg-open")
+        .arg(parsed.as_str())
+        .spawn()
+        .map_err(|_| "Could not open your browser.".to_string())?;
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -668,6 +802,36 @@ pub async fn seerr_requests(app: State<'_, App>, offset: u32) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn supplemental_routes_are_allowlisted_and_keep_identifiers_numeric() {
+        assert_eq!(
+            detail_path("tv", 1399, "season", Some(0)).unwrap(),
+            "tv/1399/season/0"
+        );
+        assert_eq!(
+            detail_path("movie", 550, "ratings", None).unwrap(),
+            "movie/550/ratingscombined"
+        );
+        assert_eq!(
+            detail_path("movie", 287, "credits", None).unwrap(),
+            "person/287/combined_credits"
+        );
+        assert!(detail_path("movie", 550, "season", Some(1)).is_err());
+        assert!(detail_path("tv", 1399, "season", None).is_err());
+        assert!(detail_path("tv", 0, "person", None).is_err());
+        assert!(detail_path("tv", 1399, "../../settings", None).is_err());
+        let path = query_path(
+            "discover/tv",
+            &[
+                ("status", "0|3"),
+                ("genre", "16,35"),
+                ("firstAirDateGte", "2020-01-01"),
+            ],
+        );
+        assert!(path.contains("status=0%7C3"));
+        assert!(path.contains("genre=16%2C35"));
+    }
 
     #[test]
     fn shared_hosts_keep_scheme_and_replace_service_port_and_path() {

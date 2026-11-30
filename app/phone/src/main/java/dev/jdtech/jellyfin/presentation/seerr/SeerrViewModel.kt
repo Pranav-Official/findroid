@@ -24,6 +24,7 @@ internal data class SeerrState(
     val configuring: Boolean = false,
     val feed: SeerrFeed = SeerrFeed.Trending,
     val query: String = "",
+    val filters: Map<SeerrFeed, Map<String, String>> = emptyMap(),
     val titles: List<SeerrTitle> = emptyList(),
     val requests: List<SeerrRequest> = emptyList(),
     val more: Boolean = false,
@@ -48,6 +49,7 @@ constructor(
     val state = _state.asStateFlow()
     private var profile: String? = null
     private var job: Job? = null
+    private val detailHistory = mutableListOf<SeerrTitle>()
     private var nextPage = 1
     private var requestOffset = 0
 
@@ -65,6 +67,7 @@ constructor(
                 .collect { key ->
                     if (profile == key && _state.value.ready) return@collect
                     job?.cancel()
+                    detailHistory.clear()
                     profile = key
                     _state.value = SeerrState(ready = true, connection = key?.let(client::saved))
                     load()
@@ -73,6 +76,7 @@ constructor(
     }
 
     fun configure(open: Boolean) {
+        detailHistory.clear()
         job?.cancel()
         _state.update {
             it.copy(configuring = open, busy = false, error = "", selected = null, receipt = null)
@@ -107,6 +111,7 @@ constructor(
     }
 
     fun disconnect() {
+        detailHistory.clear()
         val key = profile ?: return
         val connection = _state.value.connection ?: return
         run {
@@ -114,6 +119,19 @@ constructor(
             _state.value = SeerrState(ready = true)
         }
     }
+
+    fun applyFilters(filters: Map<String, String>) {
+        _state.update { it.copy(filters = it.filters + (it.feed to filters), query = "") }
+        load()
+    }
+
+    suspend fun filterOptions(
+        connection: SeerrConnection,
+        kind: String,
+        section: String,
+        query: String = "",
+        region: String = "US",
+    ) = client.filterOptions(connection, kind, section, query, region)
 
     fun selectFeed(feed: SeerrFeed) {
         _state.update { it.copy(feed = feed, query = "") }
@@ -150,7 +168,14 @@ constructor(
                     )
                 }
             } else {
-                val page = client.browse(connection, current.feed, current.query, nextPage)
+                val page =
+                    client.browse(
+                        connection,
+                        current.feed,
+                        current.query,
+                        nextPage,
+                        current.filters[current.feed].orEmpty(),
+                    )
                 nextPage++
                 _state.update {
                     it.copy(
@@ -162,8 +187,18 @@ constructor(
         }
     }
 
+    suspend fun details(
+        connection: SeerrConnection,
+        kind: String,
+        id: Int,
+        section: String,
+        number: Int = 0,
+        page: Int = 1,
+    ) = client.details(connection, kind, id, section, number, page)
+
     fun open(title: SeerrTitle) {
         val connection = _state.value.connection ?: return
+        _state.value.selected?.takeIf { it.key != title.key }?.let(detailHistory::add)
         _state.update {
             it.copy(
                 selected = title,
@@ -193,10 +228,12 @@ constructor(
         job?.cancel()
         val sent = _state.value.receipt != null
         _state.update { it.copy(selected = null, receipt = null, error = "", busy = false) }
-        if (sent) load()
+        if (detailHistory.isNotEmpty()) open(detailHistory.removeAt(detailHistory.lastIndex))
+        else if (sent) load()
     }
 
     fun viewRequests() {
+        detailHistory.clear()
         _state.update { it.copy(selected = null, receipt = null) }
         selectFeed(SeerrFeed.Requests)
     }

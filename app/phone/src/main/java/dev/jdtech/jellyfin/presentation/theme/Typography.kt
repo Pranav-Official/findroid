@@ -10,6 +10,8 @@ import dev.jdtech.jellyfin.R
 private val display = FontFamily(Font(R.font.bricolage_grotesque_bold, FontWeight.Bold))
 private val defaults = Typography()
 
+internal val synopsisTextStyle = defaults.bodyMedium.copy(fontSize = 13.sp, lineHeight = 19.sp)
+
 internal val typography =
     defaults.copy(
         displayLarge =

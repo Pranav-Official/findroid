@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 
 const selector =
-  'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [data-focus][tabindex="0"]';
+  'summary, button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [data-focus][tabindex="0"]';
 const arrows: Record<string, [number, number]> = {
   ArrowDown: [0, 1],
   ArrowUp: [0, -1],

@@ -3,7 +3,6 @@ package dev.jdtech.jellyfin.presentation.film.components
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -16,6 +15,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import dev.jdtech.jellyfin.core.presentation.dummy.dummyMovie
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
+import dev.jdtech.jellyfin.presentation.theme.synopsisTextStyle
 
 @Composable
 fun OverviewText(text: String, maxCollapsedLines: Int = Int.MAX_VALUE) {
@@ -39,7 +39,7 @@ fun OverviewText(text: String, maxCollapsedLines: Int = Int.MAX_VALUE) {
                     showChevron = textLayoutResult.hasVisualOverflow
                 }
             },
-            style = MaterialTheme.typography.bodyMedium,
+            style = synopsisTextStyle,
         )
     }
 }

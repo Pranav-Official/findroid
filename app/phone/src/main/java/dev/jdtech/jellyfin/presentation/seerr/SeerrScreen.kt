@@ -77,11 +77,14 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import coil3.request.allowHardware
+import coil3.request.crossfade
 import dev.jdtech.jellyfin.R
 import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.presentation.theme.ProjectorInk
 import dev.jdtech.jellyfin.presentation.theme.ProjectorIvory
 import dev.jdtech.jellyfin.presentation.theme.ProjectorLime
+import dev.jdtech.jellyfin.presentation.theme.synopsisTextStyle
 import java.io.IOException
 import kotlinx.coroutines.flow.first
 
@@ -90,10 +93,29 @@ internal fun SeerrScreen(viewModel: SeerrViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val connection = state.connection
     val grid = rememberLazyGridState()
+    var filtersOpen by remember { mutableStateOf(false) }
     var search by rememberSaveable(state.query) { mutableStateOf(state.query) }
     var reconnect by remember(connection, state.configuring) { mutableStateOf(false) }
     BackHandler(state.selected != null || state.configuring) {
         if (state.selected != null) viewModel.closeTitle() else viewModel.configure(false)
+    }
+
+    if (
+        filtersOpen && connection != null && state.feed in listOf(SeerrFeed.Movies, SeerrFeed.Shows)
+    ) {
+        SeerrFilters(
+            state.feed.kind!!,
+            state.filters[state.feed].orEmpty(),
+            connection,
+            viewModel,
+            close = { filtersOpen = false },
+            apply = {
+                filtersOpen = false
+                search = ""
+                viewModel.applyFilters(it)
+                grid.requestScrollToItem(0)
+            },
+        )
     }
 
     Box(
@@ -173,6 +195,19 @@ internal fun SeerrScreen(viewModel: SeerrViewModel = hiltViewModel()) {
                                     Icon(
                                         painterResource(CoreR.drawable.ic_settings),
                                         stringResource(R.string.seerr_connection),
+                                    )
+                                }
+                            }
+                            if (
+                                state.query.isBlank() &&
+                                    state.feed in listOf(SeerrFeed.Movies, SeerrFeed.Shows)
+                            ) {
+                                OutlinedButton(onClick = { filtersOpen = true }) {
+                                    Text(
+                                        stringResource(
+                                            R.string.seerr_filters_active,
+                                            filterCount(state.filters[state.feed].orEmpty()),
+                                        ),
                                     )
                                 }
                             }
@@ -561,8 +596,13 @@ private fun SeerrDetails(
     val selectedNames =
         title.seasons.filter { it.number in state.selectedSeasons }.map { seasonName(it.number) }
     val surface = MaterialTheme.colorScheme.surface
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        SeerrArt(title.backdrop ?: title.poster, Modifier.fillMaxWidth().aspectRatio(1.65f)) {
+    val detailScroll = remember(title.key) { androidx.compose.foundation.ScrollState(0) }
+    Column(Modifier.fillMaxSize().verticalScroll(detailScroll)) {
+        SeerrArt(
+            title.backdrop ?: title.poster,
+            Modifier.fillMaxWidth().aspectRatio(1.65f),
+            fallback = title.poster,
+        ) {
             Box(
                 Modifier.matchParentSize()
                     .background(
@@ -606,8 +646,8 @@ private fun SeerrDetails(
             title.status.mediaLabel()?.let {
                 Text(stringResource(it), color = MaterialTheme.colorScheme.primary)
             }
-            if (title.overview.isNotBlank())
-                Text(title.overview, style = MaterialTheme.typography.bodyLarge)
+            SeerrMetadataSummary(title)
+            if (title.overview.isNotBlank()) Text(title.overview, style = synopsisTextStyle)
             if (!state.detailReady && state.busy) SeerrProgress()
             if (state.error.isNotEmpty())
                 SeerrError(
@@ -696,6 +736,7 @@ private fun SeerrDetails(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            if (state.detailReady) SeerrMetadata(title, connection, viewModel)
         }
     }
     if (confirm) {
@@ -797,11 +838,14 @@ private fun SeerrQualityPicker(
 }
 
 @Composable
-private fun SeerrArt(
+internal fun SeerrArt(
     source: String?,
     modifier: Modifier,
+    fallback: String? = null,
     content: @Composable BoxScope.() -> Unit = {},
 ) {
+    var failed by remember(source, fallback) { mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
     Box(modifier.background(Brush.linearGradient(listOf(Color(0xFF342544), Color(0xFF1E233A))))) {
         Icon(
             painterResource(R.drawable.ic_studio_compass),
@@ -810,7 +854,13 @@ private fun SeerrArt(
             tint = ProjectorLime.copy(alpha = 0.44f),
         )
         AsyncImage(
-            source,
+            coil3.request.ImageRequest.Builder(context)
+                .data(if (failed) fallback else source)
+                .size(1280)
+                .allowHardware(false)
+                .crossfade(false)
+                .build(),
+            onError = { if (fallback != null && !failed) failed = true },
             contentDescription = null,
             modifier = Modifier.matchParentSize(),
             contentScale = ContentScale.Crop,
