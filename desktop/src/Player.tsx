@@ -63,7 +63,7 @@ export function Player({
   const [audio, setAudio] = useState<number>();
   const [subtitle, setSubtitle] = useState<number>();
   const [burn, setBurn] = useState<number>();
-  const [fallback, setFallback] = useState(false);
+  const [fallback, setFallback] = useState<'stream' | 'compatible'>();
   const [retry, setRetry] = useState(0);
   const [speed, setSpeed] = useState(1);
   const [mediaTime, setMediaTime] = useState(position.current);
@@ -93,9 +93,9 @@ export function Player({
     let hls: Hls | undefined;
     let selected: Stream | undefined;
     let started = false;
+    let failedOnce = false;
     const report = (phase: string) => {
       if (!selected) return;
-      if (ready.current) position.current = el.currentTime;
       void call('report', {
         id: item.Id,
         phase,
@@ -108,9 +108,12 @@ export function Player({
       }).catch(() => {});
     };
     const failed = () => {
-      if (cancelled) return;
-      if (!offline && selected?.method === 'DirectPlay' && !fallback) setFallback(true);
-      else {
+      if (cancelled || failedOnce) return;
+      failedOnce = true;
+      if (!offline && selected?.method === 'DirectPlay' && !fallback) setFallback('stream');
+      else if (!offline && selected?.method === 'Transcode' && fallback !== 'compatible') {
+        setFallback('compatible');
+      } else {
         setError(
           offline
             ? 'This file could not be decoded by the desktop media engine.'
@@ -120,7 +123,7 @@ export function Player({
       }
     };
     const update = () => {
-      if (!ready.current) return;
+      if (!ready.current || failedOnce || el.seeking) return;
       position.current = el.currentTime;
       setMediaTime(el.currentTime);
     };
@@ -156,12 +159,15 @@ export function Player({
       report('progress');
     };
     const pause = () => {
-      if (cancelled || !ready.current) return;
+      if (cancelled || failedOnce || !ready.current || el.error) return;
       wantPlay.current = false;
       setPaused(true);
       report('progress');
     };
-    const seeked = () => report('progress');
+    const seeked = () => {
+      update();
+      report('progress');
+    };
     const flush = () => {
       if (started) report('stop');
     };
@@ -183,7 +189,8 @@ export function Player({
       : call<Stream>('playback', {
           id: item.Id,
           quality: selectedQuality,
-          fallback,
+          fallback: !!fallback,
+          compatibility: fallback === 'compatible',
           audio: audio ?? null,
           subtitle: burn ?? null,
         });
@@ -518,7 +525,7 @@ export function Player({
                 active={qualityLabel(selectedQuality)}
                 onChange={(label) => {
                   const q = qualityOptions.find((q) => qualityLabel(q) === label) ?? 0;
-                  setFallback(false);
+                  setFallback(undefined);
                   setQuality(q);
                   dismiss();
                 }}

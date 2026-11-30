@@ -1,5 +1,6 @@
 use crate::state::{server_path, server_url, App, Result};
 use futures_util::{stream, StreamExt};
+use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
 use reqwest::{header, Method, RequestBuilder, Response};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -107,6 +108,25 @@ async fn read(response: Response) -> Result<Value> {
         .map_err(|_| "Seerr returned an unreadable response.".into())
 }
 
+fn query_path(path: &str, pairs: &[(&str, &str)]) -> String {
+    if pairs.is_empty() {
+        return path.to_owned();
+    }
+    // Seerr rejects unescaped reserved characters, including form-encoded spaces (+).
+    let query = pairs
+        .iter()
+        .map(|(key, value)| {
+            format!(
+                "{}={}",
+                utf8_percent_encode(key, NON_ALPHANUMERIC),
+                utf8_percent_encode(value, NON_ALPHANUMERIC)
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("&");
+    format!("{path}?{query}")
+}
+
 async fn get(
     app: &App,
     connection: &Connection,
@@ -120,9 +140,8 @@ async fn get(
                 &connection.address,
                 &connection.cookies,
                 Method::GET,
-                path,
-            )?
-            .query(query),
+                &query_path(path, query),
+            )?,
             false,
         )
         .await?,
@@ -297,16 +316,90 @@ pub async fn seerr_title(app: State<'_, App>, kind: String, id: u64) -> Result<V
     Ok(title)
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QualityChoice {
+    server_id: u64,
+    profile_id: u64,
+}
+
+#[tauri::command]
+pub async fn seerr_quality(
+    app: State<'_, App>,
+    kind: String,
+    id: u64,
+    anime: bool,
+) -> Result<Option<Value>> {
+    title_type(&kind, id)?;
+    let connection = connected(&app)?;
+    let user = get(&app, &connection, "auth/me", &[]).await?;
+    // ADMIN, MANAGE_REQUESTS, and REQUEST_ADVANCED match Seerr's request form.
+    const ADVANCED_REQUEST_PERMISSIONS: u64 = 2 | 16 | 8192;
+    if user["permissions"].as_u64().unwrap_or_default() & ADVANCED_REQUEST_PERMISSIONS == 0 {
+        return Ok(None);
+    }
+
+    let service = if kind == "movie" {
+        "service/radarr"
+    } else {
+        "service/sonarr"
+    };
+    let servers = get(&app, &connection, service, &[]).await?;
+    let Some(server_id) = servers.as_array().and_then(|list| {
+        list.iter()
+            .filter(|server| server["is4k"] == false && server["isDefault"] == true)
+            .find_map(|server| server["id"].as_u64())
+    }) else {
+        return Ok(None);
+    };
+    let settings = get(&app, &connection, &format!("{service}/{server_id}"), &[]).await?;
+    let profiles: Vec<Value> = settings["profiles"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|profile| {
+            Some(json!({"id":profile["id"].as_u64()?, "name":profile["name"].as_str()?}))
+        })
+        .collect();
+    if profiles.is_empty() {
+        return Ok(None);
+    }
+    let mut default = settings["server"]["activeProfileId"].as_u64();
+    if kind == "tv" && anime {
+        default = settings["server"]["activeAnimeProfileId"]
+            .as_u64()
+            .or(default);
+    }
+    let preview = request(
+        &app, &connection.address, &connection.cookies, Method::POST, "overrideRule/advancedRequest",
+    )?.timeout(std::time::Duration::from_secs(4))
+        .json(&json!({"mediaType":kind,"tmdbId":id,"is4k":false,"serviceId":server_id,"requestUser":connection.user_id}));
+    if let Ok(response) = send(preview, false).await {
+        if let Ok(rules) = read(response).await {
+            default = rules["profileId"].as_u64().or(default);
+        }
+    }
+    Ok(Some(
+        json!({"serverId":server_id,"defaultProfileId":default,"profiles":profiles}),
+    ))
+}
+
 #[tauri::command]
 pub async fn seerr_request(
     app: State<'_, App>,
     kind: String,
     id: u64,
     seasons: Vec<u32>,
+    quality: Option<QualityChoice>,
 ) -> Result<Value> {
     title_type(&kind, id)?;
     let connection = connected(&app)?;
     let mut body = json!({"mediaType":kind,"mediaId":id});
+    if let Some(quality) = quality {
+        body["serverId"] = json!(quality.server_id);
+        body["profileId"] = json!(quality.profile_id);
+        body["is4k"] = json!(false);
+    }
     if kind == "tv" {
         if connection.partial && seasons.is_empty() {
             return Err("Select at least one season.".into());
@@ -390,4 +483,24 @@ pub async fn seerr_requests(app: State<'_, App>, offset: u32) -> Result<Value> {
         .map(|total| total > offset.parse::<u64>().unwrap_or_default() + length as u64)
         .unwrap_or(length == 15);
     Ok(json!({"results":results,"more":more,"consumed":length}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn search_escapes_spaces_and_reserved_characters_without_double_encoding() {
+        let path = query_path(
+            "api/v1/search",
+            &[("page", "2"), ("query", "Fate/stay + 夜&?")],
+        );
+        let url = server_path("https://example.com/seerr/", &path).unwrap();
+        assert_eq!(url.path(), "/seerr/api/v1/search");
+        assert_eq!(
+            url.query(),
+            Some("page=2&query=Fate%2Fstay%20%2B%20%E5%A4%9C%26%3F")
+        );
+        assert_eq!(url.query_pairs().last().unwrap().1, "Fate/stay + 夜&?");
+    }
 }

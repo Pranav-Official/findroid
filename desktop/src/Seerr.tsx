@@ -1,4 +1,12 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type FormEvent,
+  type ReactNode,
+} from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -35,6 +43,7 @@ type Title = {
   overview?: string;
   posterPath?: string;
   backdropPath?: string;
+  keywords?: { id: number }[];
   releaseDate?: string;
   firstAirDate?: string;
   seasons?: Season[];
@@ -42,6 +51,13 @@ type Title = {
 };
 type TitlePage = { results: Title[]; totalPages: number };
 type RequestPage = { results: MemberRequest[]; more: boolean; consumed: number };
+
+type Quality = {
+  serverId: number;
+  defaultProfileId: number | null;
+  profiles: { id: number; name: string }[];
+};
+type QualityChoice = { serverId: number; profileId: number };
 
 const feeds: { key: Feed; label: string }[] = [
   { key: 'trending', label: 'Trending' },
@@ -113,6 +129,8 @@ export function Seerr({ username }: { username: string }) {
   const [selected, setSelected] = useState<{ title: Title; from: string }>();
   const restore = useRef<string>(undefined);
   const root = useRef<HTMLElement>(null);
+  const pageEnd = useRef<HTMLDivElement>(null);
+  const loading = useRef(false);
   const position = useRef(1);
   const sequence = useRef(0);
 
@@ -126,47 +144,77 @@ export function Seerr({ username }: { username: string }) {
   }
   useEffect(readConnection, []);
 
-  async function load(append = false) {
-    const current = ++sequence.current;
-    const page = append ? position.current : feed === 'requests' ? 0 : 1;
-    if (!append) {
-      setTitles([]);
-      setRequests([]);
-      setMore(false);
-    }
-    setBusy(true);
-    setError('');
-    try {
-      if (feed === 'requests') {
-        const result = await call<RequestPage>('seerr_requests', { offset: page });
-        if (current !== sequence.current) return;
-        setRequests((prior) => [
-          ...new Map([...prior, ...result.results].map((entry) => [entry.id, entry])).values(),
-        ]);
-        setMore(result.more && result.consumed > 0);
-        position.current = page + result.consumed;
-      } else {
-        const result = await call<TitlePage>('seerr_browse', { feed, query, page });
-        if (current !== sequence.current) return;
-        setTitles((prior) => [
-          ...new Map([...prior, ...result.results].map((entry) => [focusId(entry), entry])).values(),
-        ]);
-        setMore(result.totalPages > page);
-        position.current = page + 1;
+  const load = useCallback(
+    async (append = false) => {
+      if (append && loading.current) return;
+      loading.current = true;
+      const current = ++sequence.current;
+      const page = append ? position.current : feed === 'requests' ? 0 : 1;
+      if (!append) {
+        root.current?.closest('.content')?.scrollTo(0, 0);
+        setTitles([]);
+        setRequests([]);
+        setMore(false);
       }
-    } catch (reason) {
-      if (current === sequence.current) setError(message(reason));
-    } finally {
-      if (current === sequence.current) setBusy(false);
-    }
-  }
+      setBusy(true);
+      setError('');
+      try {
+        if (feed === 'requests') {
+          const result = await call<RequestPage>('seerr_requests', { offset: page });
+          if (current !== sequence.current) return;
+          setRequests((prior) => [
+            ...new Map([...prior, ...result.results].map((entry) => [entry.id, entry])).values(),
+          ]);
+          setMore(result.more && result.consumed > 0);
+          position.current = page + result.consumed;
+        } else {
+          const result = await call<TitlePage>('seerr_browse', { feed, query, page });
+          if (current !== sequence.current) return;
+          setTitles((prior) => [
+            ...new Map([...prior, ...result.results].map((entry) => [focusId(entry), entry])).values(),
+          ]);
+          setMore(result.totalPages > page);
+          position.current = page + 1;
+        }
+      } catch (reason) {
+        if (current === sequence.current) setError(message(reason));
+      } finally {
+        if (current === sequence.current) {
+          loading.current = false;
+          setBusy(false);
+        }
+      }
+    },
+    [feed, query],
+  );
 
   useEffect(() => {
     if (connection && !configuring) void load();
     return () => {
       sequence.current++;
     };
-  }, [connection, configuring, feed, query, refresh]);
+  }, [connection, configuring, load, refresh]);
+
+  useEffect(() => {
+    const end = pageEnd.current;
+    if (!end || !more || busy || error || configuring || selected) return;
+
+    let watching = true;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (!watching || !entry?.isIntersecting || !end.getClientRects().length) return;
+        watching = false;
+        observer.disconnect();
+        void load(true);
+      },
+      { root: end.closest('.content'), rootMargin: '0px 0px 320px' },
+    );
+    observer.observe(end);
+    return () => {
+      watching = false;
+      observer.disconnect();
+    };
+  }, [busy, configuring, error, load, more, requests, selected, titles]);
 
   useEffect(() => {
     if (selected || !restore.current) return;
@@ -416,7 +464,7 @@ export function Seerr({ username }: { username: string }) {
                 title="Couldn’t load from Seerr"
                 body={error}
                 action={
-                  <button className="pill secondary" onClick={() => void load(hasContent)}>
+                  <button className="pill secondary" onClick={() => void load(more)}>
                     Retry
                   </button>
                 }
@@ -434,13 +482,8 @@ export function Seerr({ username }: { username: string }) {
                     : undefined
                 }
               />
-            ) : (
-              more && (
-                <button className="pill secondary" onClick={() => void load(true)}>
-                  Load more <ArrowRight />
-                </button>
-              )
-            )}
+            ) : null}
+            {more && <div ref={pageEnd} className="seerr-page-end" aria-hidden="true" />}
           </div>
         </>
       )}
@@ -682,7 +725,7 @@ function SeerrDetails({
     setConfirm(false);
     requestAnimationFrame(() => focusTarget('seerr-send'));
   }
-  async function send() {
+  async function send(quality?: QualityChoice) {
     if (busy || !eligible || (chooseSeasons && !chosen.length)) return;
     setConfirm(false);
     setBusy(true);
@@ -692,6 +735,7 @@ function SeerrDetails({
         kind: title.mediaType,
         id: title.id,
         seasons: [...chosen].sort((a, b) => a - b),
+        quality,
       });
       setReceipt(result.status ?? 0);
     } catch (reason) {
@@ -707,7 +751,10 @@ function SeerrDetails({
     : chooseSeasons
       ? `Request ${chosen.length} ${chosen.length === 1 ? 'season' : 'seasons'}`
       : 'Request series';
-  const artwork = art(details.backdropPath, 'w1280') || art(details.posterPath);
+  const artwork = [art(details.backdropPath, 'w1280'), art(details.posterPath)]
+    .filter(Boolean)
+    .map((url) => `url("${url}")`)
+    .join(', ');
   return (
     <div
       className="seerr-detail"
@@ -721,7 +768,13 @@ function SeerrDetails({
     >
       <div inert={confirm}>
         <section className="hero seerr-hero">
-          {artwork && <Artwork src={artwork} className="hero-image" />}
+          {artwork && (
+            <div
+              className="hero-image"
+              aria-hidden="true"
+              style={{ '--backdrop': artwork } as CSSProperties}
+            />
+          )}
           <div className="hero-content">
             <button
               className="pill quiet"
@@ -815,7 +868,7 @@ function SeerrDetails({
       </div>
       {confirm && (
         <Confirm
-          title={nameOf(details)}
+          title={details}
           selection={
             series
               ? chooseSeasons
@@ -827,7 +880,7 @@ function SeerrDetails({
               : undefined
           }
           cancel={cancel}
-          send={() => void send()}
+          send={(quality) => void send(quality)}
         />
       )}
     </div>
@@ -840,11 +893,36 @@ function Confirm({
   cancel,
   send,
 }: {
-  title: string;
+  title: Title;
   selection?: ReactNode;
   cancel: () => void;
-  send: () => void;
+  send: (quality?: QualityChoice) => void;
 }) {
+  const [quality, setQuality] = useState<Quality | null>();
+  const [failed, setFailed] = useState(false);
+  const [profile, setProfile] = useState('');
+  useEffect(() => {
+    let live = true;
+    void call<Quality | null>('seerr_quality', {
+      kind: title.mediaType,
+      id: title.id,
+      anime: title.keywords?.some(({ id }) => id === 210024) ?? false,
+    })
+      .then((options) => {
+        if (live) setQuality(options);
+      })
+      .catch(() => {
+        if (live) {
+          setFailed(true);
+          setQuality(null);
+        }
+      });
+    return () => {
+      live = false;
+    };
+  }, [title]);
+
+  const fallback = quality?.profiles.find(({ id }) => id === quality.defaultProfileId);
   return (
     <div className="seerr-modal">
       <section
@@ -854,7 +932,7 @@ function Confirm({
         data-focus-scope="active"
         onKeyDown={(event) => {
           if (event.key !== 'Tab') return;
-          const buttons = event.currentTarget.querySelectorAll('button');
+          const buttons = event.currentTarget.querySelectorAll<HTMLElement>('button, select');
           const first = buttons[0];
           const last = buttons[buttons.length - 1];
           if (event.target !== (event.shiftKey ? first : last)) return;
@@ -862,14 +940,40 @@ function Confirm({
           (event.shiftKey ? last : first).focus();
         }}
       >
-        <h2 id="seerr-confirm">Request {title}?</h2>
+        <h2 id="seerr-confirm">Request {nameOf(title)}?</h2>
         {selection && <p className="seerr-selection">{selection}</p>}
         <p>Seerr will add this to My requests. Your account’s approval rules apply.</p>
+        {quality ? (
+          <label className="seerr-quality">
+            Quality profile
+            <select value={profile} onChange={(event) => setProfile(event.target.value)}>
+              <option value="">{fallback ? fallback.name + ' (Default)' : 'Seerr default'}</option>
+              {quality.profiles
+                .filter(({ id }) => id !== fallback?.id)
+                .map(({ id, name }) => (
+                  <option key={id} value={id}>
+                    {name}
+                  </option>
+                ))}
+            </select>
+          </label>
+        ) : quality === undefined ? (
+          <p role="status">Loading quality profiles…</p>
+        ) : (
+          failed && <p role="status">Quality profiles are unavailable. Seerr will use its default.</p>
+        )}
         <div className="seerr-actions" data-focus-row>
           <button className="pill secondary" data-focus-id="seerr-cancel" onClick={cancel}>
             Cancel
           </button>
-          <button className="pill primary" onClick={send}>
+          <button
+            className="pill primary"
+            onClick={() =>
+              send(
+                quality && profile ? { serverId: quality.serverId, profileId: Number(profile) } : undefined,
+              )
+            }
+          >
             Send request <ArrowRight />
           </button>
         </div>

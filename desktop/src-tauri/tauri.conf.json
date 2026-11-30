@@ -19,6 +19,6 @@
     }
   },
   "bundle": { "active": true, "targets": ["deb"], "icon": ["icons/icon.png"],
-    "linux": { "deb": { "depends": ["gstreamer1.0-libav", "gstreamer1.0-plugins-good"] } }
+    "linux": { "deb": { "depends": ["gstreamer1.0-libav", "gstreamer1.0-plugins-good"] }, "appimage": { "bundleMediaFramework": true } }
   }
 }

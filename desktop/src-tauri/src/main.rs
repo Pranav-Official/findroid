@@ -28,6 +28,19 @@ fn main() {
         }
     }
 
+    #[cfg(target_os = "linux")]
+    // The bundled libav decoder can reject valid H.264 frames in WebKit's media pipeline.
+    // OpenH264 covers common 8-bit profiles while libav remains available for other formats.
+    if std::env::var_os("GST_PLUGIN_FEATURE_RANK").is_none()
+        && std::env::var_os("APPDIR").is_some_and(|directory| {
+            std::path::PathBuf::from(directory)
+                .join("usr/lib/gstreamer-1.0/libgstopenh264.so")
+                .is_file()
+        })
+    {
+        std::env::set_var("GST_PLUGIN_FEATURE_RANK", "openh264dec:257");
+    }
+
     tauri::Builder::default()
         .setup(|tauri| {
             let root = tauri.path().app_local_data_dir()?;
@@ -102,6 +115,7 @@ fn main() {
             seerr::seerr_disconnect,
             seerr::seerr_browse,
             seerr::seerr_title,
+            seerr::seerr_quality,
             seerr::seerr_request,
             seerr::seerr_requests,
             media::downloads,

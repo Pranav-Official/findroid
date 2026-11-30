@@ -37,22 +37,27 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -76,6 +81,8 @@ import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.presentation.theme.ProjectorInk
 import dev.jdtech.jellyfin.presentation.theme.ProjectorIvory
 import dev.jdtech.jellyfin.presentation.theme.ProjectorLime
+import java.io.IOException
+import kotlinx.coroutines.flow.first
 
 @Composable
 internal fun SeerrScreen(viewModel: SeerrViewModel = hiltViewModel()) {
@@ -116,6 +123,19 @@ internal fun SeerrScreen(viewModel: SeerrViewModel = hiltViewModel()) {
                     viewModel = viewModel,
                 )
             else -> {
+                if (state.more && !state.busy && state.error.isEmpty()) {
+                    LaunchedEffect(grid, state.feed, state.query, state.titles, state.requests) {
+                        snapshotFlow {
+                            val layout = grid.layoutInfo
+                            val lastVisible =
+                                layout.visibleItemsInfo.lastOrNull()?.index
+                                    ?: return@snapshotFlow false
+                            lastVisible >= layout.totalItemsCount - 4
+                        }
+                            .first { it }
+                        viewModel.load(append = true)
+                    }
+                }
                 val focus = LocalFocusManager.current
                 val submit = {
                     focus.clearFocus()
@@ -302,14 +322,7 @@ internal fun SeerrScreen(viewModel: SeerrViewModel = hiltViewModel()) {
                             state.busy -> SeerrProgress()
                             state.error.isNotEmpty() ->
                                 SeerrError(state.error) { viewModel.load(append = state.more) }
-                            state.more ->
-                                TextButton(
-                                    onClick = { viewModel.load(true) },
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Text(stringResource(R.string.seerr_more))
-                                }
-                            state.titles.isEmpty() && state.requests.isEmpty() -> {
+                            !state.more && state.titles.isEmpty() && state.requests.isEmpty() -> {
                                 val requests = state.feed == SeerrFeed.Requests
                                 Column(
                                     Modifier.padding(vertical = 12.dp),
@@ -636,6 +649,19 @@ private fun SeerrDetails(
         }
     }
     if (confirm) {
+        var quality by remember { mutableStateOf<SeerrQuality?>(null) }
+        var profile by remember { mutableStateOf<Int?>(null) }
+        var qualityLoading by remember { mutableStateOf(true) }
+        var qualityFailed by remember { mutableStateOf(false) }
+        LaunchedEffect(viewModel, connection, title) {
+            try {
+                quality = viewModel.quality(connection, title)
+            } catch (_: IOException) {
+                qualityFailed = true
+            } finally {
+                qualityLoading = false
+            }
+        }
         AlertDialog(
             onDismissRequest = { confirm = false },
             title = { Text(stringResource(R.string.seerr_confirm_title, title.name)) },
@@ -647,13 +673,22 @@ private fun SeerrDetails(
                             else stringResource(R.string.seerr_all_seasons),
                         )
                     Text(stringResource(R.string.seerr_confirm_message))
+                    when {
+                        qualityLoading -> Text(stringResource(R.string.seerr_quality_loading))
+                        qualityFailed -> Text(stringResource(R.string.seerr_quality_unavailable))
+                        else -> quality?.let { SeerrQualityPicker(it, profile) { profile = it } }
+                    }
                 }
             },
             confirmButton = {
                 Button(
                     onClick = {
                         confirm = false
-                        viewModel.submit()
+                        viewModel.submit(
+                            quality?.let { options ->
+                                profile?.let { SeerrQualityChoice(options.serverId, it) }
+                            },
+                        )
                     },
                 ) {
                     Text(stringResource(R.string.seerr_confirm))
@@ -665,6 +700,49 @@ private fun SeerrDetails(
                 }
             },
         )
+    }
+}
+
+@Composable
+private fun SeerrQualityPicker(
+    quality: SeerrQuality,
+    selected: Int?,
+    choose: (Int?) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val default = quality.profiles.firstOrNull { it.id == quality.defaultProfileId }
+    val defaultLabel =
+        default?.let { stringResource(R.string.seerr_quality_default_named, it.name) }
+            ?: stringResource(R.string.seerr_quality_default)
+    val label = quality.profiles.firstOrNull { it.id == selected }?.name ?: defaultLabel
+    Text(
+        stringResource(R.string.seerr_quality_profile),
+        style = MaterialTheme.typography.labelLarge,
+    )
+    Box {
+        OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
+            Text(label)
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(
+                text = { Text(defaultLabel) },
+                onClick = {
+                    choose(null)
+                    expanded = false
+                },
+            )
+            quality.profiles
+                .filter { it.id != default?.id }
+                .forEach { profile ->
+                    DropdownMenuItem(
+                        text = { Text(profile.name) },
+                        onClick = {
+                            choose(profile.id)
+                            expanded = false
+                        },
+                    )
+                }
+        }
     }
 }
 

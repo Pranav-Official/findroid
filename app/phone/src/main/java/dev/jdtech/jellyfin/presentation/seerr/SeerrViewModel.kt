@@ -130,7 +130,7 @@ constructor(
                 _state.update {
                     it.copy(
                         requests = (it.requests + page.results).distinctBy(SeerrRequest::id),
-                        more = page.more,
+                        more = page.more && page.consumed > 0,
                     )
                 }
             } else {
@@ -194,14 +194,18 @@ constructor(
         }
     }
 
-    fun submit() {
+    suspend fun quality(connection: SeerrConnection, title: SeerrTitle): SeerrQuality? =
+        client.quality(connection, title)
+
+    fun submit(quality: SeerrQualityChoice?) {
         val current = _state.value
         val connection = current.connection ?: return
         val title = current.selected ?: return
         if (current.busy || !current.detailReady || current.receipt != null || !title.canRequest())
             return
         run {
-            val receipt = client.request(connection, title, current.selectedSeasons.sorted())
+            val receipt =
+                client.request(connection, title, current.selectedSeasons.sorted(), quality)
             _state.update { it.copy(receipt = receipt) }
         }
     }

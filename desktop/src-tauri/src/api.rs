@@ -557,6 +557,7 @@ pub async fn playback(
     id: String,
     quality: u32,
     fallback: bool,
+    compatibility: bool,
     audio: Option<i32>,
     subtitle: Option<i32>,
 ) -> Result<Value> {
@@ -567,17 +568,20 @@ pub async fn playback(
     } else {
         quality.saturating_mul(1_000_000)
     };
-    let direct = quality == 0 && !fallback && audio.is_none() && subtitle.is_none();
+    let direct =
+        quality == 0 && !fallback && !compatibility && audio.is_none() && subtitle.is_none();
+    let segment_container = if compatibility { "mp4" } else { "ts" };
     let body = json!({
         "UserId":p.user_id,"MaxStreamingBitrate":cap,
         "EnableDirectPlay":direct,"EnableDirectStream":direct,"EnableTranscoding":true,
+        "AllowVideoStreamCopy":!compatibility,"AllowAudioStreamCopy":!compatibility,
         "AudioStreamIndex":audio,"SubtitleStreamIndex":subtitle.unwrap_or(-1),
         "DeviceProfile":{
             "Name":"Findroid Desktop","MaxStreamingBitrate":cap,
             "DirectPlayProfiles":[
                 {"Container":"mp4,m4v","Type":"Video","VideoCodec":"h264,av1","AudioCodec":"aac,mp3,ac3,eac3"},
                 {"Container":"webm","Type":"Video","VideoCodec":"vp8,vp9,av1","AudioCodec":"opus,vorbis"}],
-            "TranscodingProfiles":[{"Container":"ts","Type":"Video","Protocol":"hls","Context":"Streaming",
+            "TranscodingProfiles":[{"Container":segment_container,"Type":"Video","Protocol":"hls","Context":"Streaming",
                 "VideoCodec":"h264","AudioCodec":"aac","MinSegments":1,"BreakOnNonKeyFrames":true,"MaxAudioChannels":"2"}],
             "SubtitleProfiles":[{"Format":"vtt","Method":"External"},{"Format":"srt","Method":"External"},
                 {"Format":"pgs","Method":"Encode"},{"Format":"dvdsub","Method":"Encode"},{"Format":"dvbsub","Method":"Encode"}]

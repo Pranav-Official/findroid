@@ -3,6 +3,7 @@ package dev.jdtech.jellyfin.presentation.seerr
 import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.IOException
+import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -28,6 +29,16 @@ internal enum class SeerrFeed(val endpoint: String, val kind: String? = null) {
     Requests("request"),
 }
 
+internal data class SeerrQualityProfile(val id: Int, val name: String)
+
+internal data class SeerrQuality(
+    val serverId: Int,
+    val defaultProfileId: Int?,
+    val profiles: List<SeerrQualityProfile>,
+)
+
+internal data class SeerrQualityChoice(val serverId: Int, val profileId: Int)
+
 internal data class SeerrSeason(val number: Int, val status: Int)
 
 internal data class SeerrTitle(
@@ -40,6 +51,7 @@ internal data class SeerrTitle(
     val year: String,
     val status: Int,
     val seasons: List<SeerrSeason>,
+    val anime: Boolean = false,
 ) {
     val key
         get() = "$kind-$id"
@@ -216,8 +228,68 @@ internal class SeerrClient @Inject constructor(@ApplicationContext context: Cont
             ?: throw IOException("Seerr did not return this title.")
     }
 
-    suspend fun request(connection: SeerrConnection, title: SeerrTitle, seasons: List<Int>): Int {
+    suspend fun quality(connection: SeerrConnection, title: SeerrTitle): SeerrQuality? {
+        val address = connection.address
+        val cookies = connection.cookies
+        val user = fetch(address, cookies, "auth/me")
+        // ADMIN, MANAGE_REQUESTS and REQUEST_ADVANCED match Seerr's request form.
+        if (user.optInt("permissions") and (2 or 16 or 8192) == 0) return null
+
+        val service = if (title.kind == "movie") "service/radarr" else "service/sonarr"
+        val serverId =
+            fetchDecoded(address, cookies, service, decode = ::JSONArray)
+                .objects()
+                .firstOrNull { it.optBoolean("isDefault") && !it.optBoolean("is4k") }
+                ?.nonNegativeId("id") ?: return null
+        val details = fetch(address, cookies, "$service/$serverId")
+        val profiles =
+            details.objects("profiles").mapNotNull { profile ->
+                val id = profile.nonNegativeId("id") ?: return@mapNotNull null
+                val name = profile.nonBlank("name") ?: return@mapNotNull null
+                SeerrQualityProfile(id, name)
+            }
+        if (profiles.isEmpty()) return null
+        val server = details.optJSONObject("server")
+        val default = if (title.anime) server?.nonNegativeId("activeAnimeProfileId") else null
+        val rule =
+            try {
+                fetch(
+                        address,
+                        cookies,
+                        "overrideRule/advancedRequest",
+                        timeout = 4,
+                        body =
+                            JSONObject()
+                                .put("mediaType", title.kind)
+                                .put("tmdbId", title.id)
+                                .put("is4k", false)
+                                .put("serviceId", serverId)
+                                .put("requestUser", connection.userId),
+                    )
+                    .nonNegativeId("profileId")
+            } catch (_: IOException) {
+                null
+            }
+        return SeerrQuality(
+            serverId,
+            rule ?: default ?: server?.nonNegativeId("activeProfileId"),
+            profiles,
+        )
+    }
+
+    suspend fun request(
+        connection: SeerrConnection,
+        title: SeerrTitle,
+        seasons: List<Int>,
+        quality: SeerrQualityChoice?,
+    ): Int {
         val body = JSONObject().put("mediaType", title.kind).put("mediaId", title.id)
+        if (quality != null) {
+            body
+                .put("serverId", quality.serverId)
+                .put("profileId", quality.profileId)
+                .put("is4k", false)
+        }
         if (title.kind == "tv") {
             require(!connection.partial || seasons.isNotEmpty()) { "Select at least one season." }
             body.put("seasons", if (connection.partial) JSONArray(seasons) else "all")
@@ -300,11 +372,31 @@ internal class SeerrClient @Inject constructor(@ApplicationContext context: Cont
         signingIn: Boolean = false,
         timeout: Int = 20,
     ): JSONObject =
+        fetchDecoded(address, cookies, route, query, body, collect, signingIn, timeout) {
+            if (it.isBlank()) JSONObject() else JSONObject(it)
+        }
+
+    private suspend fun <T> fetchDecoded(
+        address: String,
+        cookies: Map<String, String>,
+        route: String,
+        query: Map<String, String> = emptyMap(),
+        body: JSONObject? = null,
+        collect: MutableMap<String, String>? = null,
+        signingIn: Boolean = false,
+        timeout: Int = 20,
+        decode: (String) -> T,
+    ): T =
         withContext(Dispatchers.IO) {
             val url =
                 address.toHttpUrlOrNull()?.newBuilder()?.addPathSegments("api/v1/$route")
                     ?: throw IOException("Enter a valid Seerr address.")
-            query.forEach { (key, value) -> url.addQueryParameter(key, value) }
+            query.forEach { (key, value) ->
+                // Seerr requires escaped query values and rejects "+" for spaces.
+                val encoded =
+                    URLEncoder.encode(value, "UTF-8").replace("+", "%20").replace("*", "%2A")
+                url.addEncodedQueryParameter(key, encoded)
+            }
             val request = Request.Builder().url(url.build()).header("Accept", "application/json")
             if (cookies.isNotEmpty())
                 request.header(
@@ -354,10 +446,8 @@ internal class SeerrClient @Inject constructor(@ApplicationContext context: Cont
                         }
                     }
                 }
-                if (responseBody.isBlank()) JSONObject()
-                else
-                    runCatching { JSONObject(responseBody) }
-                        .getOrElse { throw IOException("Seerr returned an unreadable response.") }
+                runCatching { decode(responseBody) }
+                    .getOrElse { throw IOException("Seerr returned an unreadable response.") }
             }
         }
 }
@@ -368,12 +458,16 @@ private fun responseMessage(body: String): String? = runCatching {
     .getOrNull()
     ?.takeIf { it.length < 320 }
 
+private fun JSONObject.nonNegativeId(name: String): Int? = optInt(name, -1).takeIf { it >= 0 }
+
+private fun JSONArray.objects(): List<JSONObject> = (0 until length()).mapNotNull(::optJSONObject)
+
 private fun JSONObject.nonBlank(name: String): String? =
     optString(name).takeIf { !isNull(name) && it.isNotBlank() }
 
 private fun JSONObject.objects(name: String): List<JSONObject> {
     val array = optJSONArray(name) ?: return emptyList()
-    return (0 until array.length()).mapNotNull(array::optJSONObject)
+    return array.objects()
 }
 
 private val artworkPath = Regex("/[A-Za-z0-9_-]+\\.(jpg|png|webp)")
@@ -421,5 +515,6 @@ private fun JSONObject.toTitle(defaultKind: String?, specials: Boolean): SeerrTi
             }
             .distinctBy { it.number }
             .sortedBy { it.number },
+        anime = kind == "tv" && objects("keywords").any { it.optInt("id") == 210024 },
     )
 }
