@@ -525,6 +525,94 @@ pub async fn seerr_title(app: State<'_, App>, kind: String, id: u64) -> Result<V
     Ok(title)
 }
 
+fn normalize_title(value: &str) -> String {
+    value
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+fn result_year(item: &Value) -> Option<i32> {
+    item["releaseDate"]
+        .as_str()
+        .or(item["firstAirDate"].as_str())
+        .and_then(|date| date.get(..4))
+        .and_then(|year| year.parse::<i32>().ok())
+}
+
+fn pick_search_match(results: &[Value], kind: &str, name: &str, year: Option<i32>) -> Option<u64> {
+    let target = normalize_title(name);
+    let candidates: Vec<&Value> = results
+        .iter()
+        .filter(|item| {
+            item["mediaType"].as_str() == Some(kind)
+                && item["id"].as_u64().is_some_and(|id| id > 0)
+        })
+        .collect();
+    if candidates.is_empty() {
+        return None;
+    }
+    let exact_name = |item: &&Value| -> bool {
+        ["title", "name", "originalTitle", "originalName"]
+            .into_iter()
+            .filter_map(|field| item[field].as_str())
+            .any(|candidate| !target.is_empty() && normalize_title(candidate) == target)
+    };
+    let year_close = |item: &&Value| -> bool {
+        match (year, result_year(item)) {
+            (Some(want), Some(got)) => (want - got).abs() <= 1,
+            _ => false,
+        }
+    };
+    candidates
+        .iter()
+        .find(|item| exact_name(item) && year_close(item))
+        .or_else(|| candidates.iter().find(|item| exact_name(item)))
+        .or_else(|| candidates.iter().find(|item| year_close(item)))
+        .or_else(|| candidates.first())
+        .and_then(|item| item["id"].as_u64())
+}
+
+#[tauri::command]
+pub async fn seerr_match(
+    app: State<'_, App>,
+    kind: String,
+    tmdb_id: Option<u64>,
+    name: String,
+    year: Option<i32>,
+) -> Result<Option<Value>> {
+    if !matches!(kind.as_str(), "movie" | "tv") {
+        return Err("Invalid Seerr title.".into());
+    }
+    if app.profile()?.seerr.is_none() {
+        return Ok(None);
+    }
+    let connection = connected(&app)?;
+    let matched_id = if let Some(id) = tmdb_id.filter(|id| *id > 0) {
+        Some(id)
+    } else {
+        let query = name.trim();
+        if query.is_empty() {
+            None
+        } else {
+            let response =
+                get(&app, &connection, "search", &[("page", "1"), ("query", query)]).await?;
+            let results = response["results"].as_array().cloned().unwrap_or_default();
+            pick_search_match(&results, &kind, query, year)
+        }
+    };
+    let Some(id) = matched_id else {
+        return Ok(None);
+    };
+    let mut title = get(&app, &connection, &format!("{kind}/{id}"), &[]).await?;
+    title["mediaType"] = json!(kind);
+    Ok(Some(json!({
+        "connection": connection.summary(),
+        "title": title,
+    })))
+}
+
 const FILTER_KEYS: &[&str] = &[
     "sortBy",
     "primaryReleaseDateGte",
@@ -912,5 +1000,18 @@ mod tests {
             Some("page=2&query=Fate%2Fstay%20%2B%20%E5%A4%9C%26%3F")
         );
         assert_eq!(url.query_pairs().last().unwrap().1, "Fate/stay + 夜&?");
+    }
+
+    #[test]
+    fn search_match_prefers_exact_kind_title_and_release_year() {
+        let results = vec![
+            json!({"id": 10, "mediaType": "movie", "title": "Severance", "releaseDate": "2006-08-25"}),
+            json!({"id": 95396, "mediaType": "tv", "name": "Severance", "firstAirDate": "2022-02-18"}),
+            json!({"id": 77, "mediaType": "tv", "name": "Severance: Extra", "firstAirDate": "2022-03-01"}),
+        ];
+        assert_eq!(pick_search_match(&results, "tv", "Severance", Some(2022)), Some(95396));
+        assert_eq!(pick_search_match(&results, "movie", "Severance", Some(2006)), Some(10));
+        assert_eq!(pick_search_match(&results, "tv", "severance", None), Some(95396));
+        assert_eq!(pick_search_match(&[], "tv", "Severance", Some(2022)), None);
     }
 }

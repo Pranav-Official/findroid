@@ -127,11 +127,24 @@ private fun WebLink(label: String, url: String?) {
         Text(stringResource(R.string.seerr_link_error), color = MaterialTheme.colorScheme.error)
 }
 
+internal interface SeerrMetadataHost {
+    suspend fun details(
+        connection: SeerrConnection,
+        kind: String,
+        id: Int,
+        section: String,
+        number: Int = 0,
+        page: Int = 1,
+    ): JSONObject
+
+    fun open(title: SeerrTitle)
+}
+
 @Composable
 private fun Resource(
     title: SeerrTitle,
     connection: SeerrConnection,
-    vm: SeerrViewModel,
+    vm: SeerrMetadataHost,
     section: String,
     id: Int = title.id,
     number: Int = 0,
@@ -195,7 +208,7 @@ private fun TitleRow(titles: List<SeerrTitle>, open: (SeerrTitle) -> Unit) {
 private fun RelatedRow(
     title: SeerrTitle,
     connection: SeerrConnection,
-    vm: SeerrViewModel,
+    vm: SeerrMetadataHost,
     section: String,
 ) {
     var titles by remember(title.key, section) { mutableStateOf<List<SeerrTitle>>(emptyList()) }
@@ -297,7 +310,7 @@ private fun PersonRow(people: List<JSONObject>, select: (JSONObject) -> Unit, ph
 }
 
 @Composable
-internal fun SeerrMetadata(title: SeerrTitle, connection: SeerrConnection, vm: SeerrViewModel) {
+internal fun SeerrMetadata(title: SeerrTitle, connection: SeerrConnection, vm: SeerrMetadataHost) {
     val d = remember(title.metadata) { JSONObject(title.metadata) }
     var person by remember(title.key) { mutableStateOf<JSONObject?>(null) }
     var crewOpen by remember(title.key) { mutableStateOf(false) }

@@ -27,7 +27,8 @@ import {
   ChoiceList,
 } from './Theater';
 import { Settings } from './Settings';
-import { Seerr } from './Seerr';
+import { Seerr, SeerrDetails, type Connection, type Title } from './Seerr';
+import { CombinedSeasonsSection, LibrarySeerrSection, useLibrarySeerr } from './LibrarySeerr';
 import { Player, type Playing } from './Player';
 import {
   call,
@@ -46,7 +47,8 @@ import {
 
 type Route =
   | { view: 'home' | 'library' | 'discover' | 'search' | 'saved' | 'downloads' | 'settings' | 'login' }
-  | { view: 'details'; item: Item };
+  | { view: 'details'; item: Item }
+  | { view: 'seerr-title'; title: Title; connection: Connection };
 const initialRoute: Route = { view: 'home' };
 const emptyHome: Home = { libraries: [], resume: [], next: [], latest: [], later: [], suggestions: [] };
 const functionBar = [
@@ -110,7 +112,7 @@ export function App() {
   }, [playing]);
 
   function go(next: Route, top = false) {
-    if (next.view === route.view && next.view !== 'details') return;
+    if (next.view === route.view && next.view !== 'details' && next.view !== 'seerr-title') return;
     if (top) history.current = [];
     else history.current.push({ route, focus: activeFocus(), scroll: content.current?.scrollTop ?? 0 });
     setRoute(next);
@@ -238,7 +240,8 @@ export function App() {
     { name: 'Watch Later', items: home.later, frame: false },
     { name: 'Latest', items: home.latest, frame: false },
   ];
-  const backgroundView = route.view === 'details' ? history.current[0]?.route.view : route.view;
+  const backgroundView =
+    route.view === 'details' || route.view === 'seerr-title' ? history.current[0]?.route.view : route.view;
   const homeRows = preferences.rows
     .filter((row) => !preferences.hidden_rows.includes(row))
     .flatMap((name) => shelves.find((s) => s.name === name) ?? []);
@@ -289,7 +292,7 @@ export function App() {
           </div>
         </header>
         <main className="content" ref={content}>
-          <div hidden={route.view === 'details'}>
+          <div hidden={route.view === 'details' || route.view === 'seerr-title'}>
             {backgroundView === 'home' && (
               <>
                 {featured ? (
@@ -374,7 +377,20 @@ export function App() {
               play={play}
               change={changeItem}
               download={fetchDownload}
+              openSeerr={(title, connection) => go({ view: 'seerr-title', title, connection })}
+              openDiscover={() => go({ view: 'discover' }, true)}
               notify={notify}
+            />
+          )}
+          {route.view === 'seerr-title' && (
+            <SeerrDetails
+              key={`${route.title.mediaType}-${route.title.id}`}
+              title={route.title}
+              connection={route.connection}
+              backLabel="Back"
+              open={(next) => go({ view: 'seerr-title', title: next, connection: route.connection })}
+              close={() => back()}
+              showRequests={() => go({ view: 'discover' }, true)}
             />
           )}
         </main>
@@ -623,6 +639,8 @@ function TitlePage({
   change,
   back,
   download,
+  openSeerr,
+  openDiscover,
   notify,
 }: {
   initial: Item;
@@ -632,6 +650,8 @@ function TitlePage({
   change: (i: Item, a: string, on: boolean) => Promise<void>;
   back: () => void;
   download: (i: Item) => void;
+  openSeerr: (title: Title, connection: Connection) => void;
+  openDiscover: () => void;
   notify: (s: string) => void;
 }) {
   const [detail, setDetail] = useState<Details>({ item: initial, children: [] });
@@ -640,6 +660,7 @@ function TitlePage({
   const [refresh, setRefresh] = useState(0);
   const { item, children } = detail;
   const saved = later.some((i) => i.Id === item.Id);
+  const seerr = useLibrarySeerr(item, !loading);
   useEffect(() => {
     let current = true;
     void call<Details>('details', { id: initial.Id })
@@ -770,13 +791,33 @@ function TitlePage({
             }
           />
         )}
-        <Shelf name={titleChildren} items={children} frame={item.Type === 'Season'} onOpen={open} />
+        {item.Type === 'Series' && seerr.match ? (
+          <CombinedSeasonsSection
+            jellyfinSeasons={children}
+            seerr={seerr.match}
+            onOpenSeason={open}
+            onRefreshSeerr={seerr.refreshTitle}
+            onOpenDiscover={openDiscover}
+            notify={notify}
+          />
+        ) : (
+          <Shelf name={titleChildren} items={children} frame={item.Type === 'Season'} onOpen={open} />
+        )}
         <Shelf
           name="Cast"
           items={item.People?.slice(0, 18) ?? []}
           onOpen={(p) => open({ ...p, Type: 'Person' })}
         />
       </div>
+      {(item.Type === 'Series' || item.Type === 'Movie') && (
+        <LibrarySeerrSection
+          seerr={seerr.match}
+          loading={seerr.loading}
+          error={seerr.error}
+          retry={seerr.retry}
+          openTitle={openSeerr}
+        />
+      )}
     </>
   );
 }

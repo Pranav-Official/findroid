@@ -32,6 +32,7 @@ data class FindroidMovie(
     override val images: FindroidImages,
     override val chapters: List<FindroidChapter>,
     override val trickplayInfo: Map<String, FindroidTrickplayInfo>?,
+    val tmdbId: Int? = null,
 ) : FindroidItem, FindroidSources
 
 suspend fun BaseItemDto.toFindroidMovie(
@@ -72,6 +73,7 @@ suspend fun BaseItemDto.toFindroidMovie(
                     info?.get(info.keys.max())?.toFindroidTrickplayInfo()?.let { width to it }
                 }
                 ?.toMap(),
+        tmdbId = providerIds.tmdbId(),
     )
 }
 

@@ -799,7 +799,7 @@ private fun SeerrDetails(
 }
 
 @Composable
-private fun SeerrQualityPicker(
+internal fun SeerrQualityPicker(
     quality: SeerrQuality,
     selected: Int?,
     choose: (Int?) -> Unit,
@@ -897,7 +897,7 @@ private fun SeerrError(message: String, retry: (() -> Unit)? = null) {
 }
 
 @Composable
-private fun seerrMeta(title: SeerrTitle): String =
+internal fun seerrMeta(title: SeerrTitle): String =
     listOf(
             stringResource(
                 if (title.kind == "movie") R.string.seerr_movie else R.string.seerr_show,
@@ -908,11 +908,11 @@ private fun seerrMeta(title: SeerrTitle): String =
         .joinToString(" · ")
 
 @Composable
-private fun seasonName(number: Int): String =
+internal fun seasonName(number: Int): String =
     if (number == 0) stringResource(R.string.seerr_specials)
     else stringResource(R.string.seerr_season, number)
 
-private fun Int.mediaLabel(): Int? =
+internal fun Int.mediaLabel(): Int? =
     when (this) {
         2 -> R.string.seerr_requested
         3 -> R.string.seerr_processing
@@ -922,7 +922,7 @@ private fun Int.mediaLabel(): Int? =
         else -> null
     }
 
-private fun Int.requestLabel(): Int =
+internal fun Int.requestLabel(): Int =
     when (this) {
         1 -> R.string.seerr_pending
         2 -> R.string.seerr_approved

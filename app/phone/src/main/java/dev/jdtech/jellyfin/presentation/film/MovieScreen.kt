@@ -53,6 +53,10 @@ import dev.jdtech.jellyfin.presentation.film.components.ItemHeader
 import dev.jdtech.jellyfin.presentation.film.components.ItemTopBar
 import dev.jdtech.jellyfin.presentation.film.components.OverviewText
 import dev.jdtech.jellyfin.presentation.film.components.VideoMetadataBar
+import dev.jdtech.jellyfin.presentation.seerr.LibrarySeerrMetadataSection
+import dev.jdtech.jellyfin.presentation.seerr.LibrarySeerrPreviewOverlay
+import dev.jdtech.jellyfin.presentation.seerr.LibrarySeerrState
+import dev.jdtech.jellyfin.presentation.seerr.LibrarySeerrViewModel
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.presentation.theme.spacings
 import dev.jdtech.jellyfin.presentation.utils.LocalOfflineMode
@@ -73,13 +77,27 @@ fun MovieScreen(
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     val isOfflineMode = LocalOfflineMode.current
+    val seerrViewModel: LibrarySeerrViewModel = hiltViewModel()
 
     val state by viewModel.state.collectAsStateWithLifecycle()
     val downloaderState by downloaderViewModel.state.collectAsStateWithLifecycle()
+    val seerrState by seerrViewModel.state.collectAsStateWithLifecycle()
 
-    LaunchedEffect(true) { viewModel.loadMovie(movieId = movieId) }
+    LaunchedEffect(movieId) { viewModel.loadMovie(movieId = movieId) }
 
     LaunchedEffect(state.movie) { state.movie?.let { movie -> downloaderViewModel.update(movie) } }
+
+    LaunchedEffect(state.movie, isOfflineMode) {
+        val movie = state.movie
+        if (!isOfflineMode && movie != null) {
+            seerrViewModel.bind(
+                kind = "movie",
+                tmdbId = movie.tmdbId,
+                name = movie.name,
+                year = movie.productionYear ?: movie.premiereDate?.year,
+            )
+        }
+    }
 
     ObserveAsEvents(downloaderViewModel.events) { event ->
         when (event) {
@@ -96,34 +114,39 @@ fun MovieScreen(
         }
     }
 
-    MovieScreenLayout(
-        state = state,
-        downloaderState = downloaderState,
-        onAction = { action ->
-            when (action) {
-                is MovieAction.Play -> {
-                    val intent = Intent(context, PlayerActivity::class.java)
-                    intent.putExtra("itemId", movieId.toString())
-                    intent.putExtra("itemKind", BaseItemKind.MOVIE.serialName)
-                    intent.putExtra("startFromBeginning", action.startFromBeginning)
-                    context.startActivity(intent)
-                }
-                is MovieAction.PlayTrailer -> {
-                    try {
-                        uriHandler.openUri(action.trailer)
-                    } catch (e: IllegalArgumentException) {
-                        Toast.makeText(context, e.localizedMessage, Toast.LENGTH_SHORT).show()
+    Box(modifier = Modifier.fillMaxSize()) {
+        MovieScreenLayout(
+            state = state,
+            downloaderState = downloaderState,
+            seerrState = seerrState,
+            seerrViewModel = seerrViewModel,
+            onAction = { action ->
+                when (action) {
+                    is MovieAction.Play -> {
+                        val intent = Intent(context, PlayerActivity::class.java)
+                        intent.putExtra("itemId", movieId.toString())
+                        intent.putExtra("itemKind", BaseItemKind.MOVIE.serialName)
+                        intent.putExtra("startFromBeginning", action.startFromBeginning)
+                        context.startActivity(intent)
                     }
+                    is MovieAction.PlayTrailer -> {
+                        try {
+                            uriHandler.openUri(action.trailer)
+                        } catch (e: IllegalArgumentException) {
+                            Toast.makeText(context, e.localizedMessage, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    is MovieAction.OnBackClick -> navigateBack()
+                    is MovieAction.OnHomeClick -> navigateHome()
+                    is MovieAction.NavigateToPerson -> navigateToPerson(action.personId)
+                    else -> Unit
                 }
-                is MovieAction.OnBackClick -> navigateBack()
-                is MovieAction.OnHomeClick -> navigateHome()
-                is MovieAction.NavigateToPerson -> navigateToPerson(action.personId)
-                else -> Unit
-            }
-            viewModel.onAction(action)
-        },
-        onDownloaderAction = { action -> downloaderViewModel.onAction(action) },
-    )
+                viewModel.onAction(action)
+            },
+            onDownloaderAction = { action -> downloaderViewModel.onAction(action) },
+        )
+        LibrarySeerrPreviewOverlay(seerrState = seerrState, viewModel = seerrViewModel)
+    }
 }
 
 @Composable
@@ -132,6 +155,8 @@ private fun MovieScreenLayout(
     downloaderState: DownloaderState,
     onAction: (MovieAction) -> Unit,
     onDownloaderAction: (DownloaderAction) -> Unit,
+    seerrState: LibrarySeerrState = LibrarySeerrState(),
+    seerrViewModel: LibrarySeerrViewModel? = null,
 ) {
     val safePadding = rememberSafePadding()
 
@@ -268,6 +293,14 @@ private fun MovieScreenLayout(
                             onAction(MovieAction.NavigateToPerson(personId))
                         },
                         contentPadding = PaddingValues(start = paddingStart, end = paddingEnd),
+                    )
+                }
+                if (seerrViewModel != null) {
+                    LibrarySeerrMetadataSection(
+                        seerrState = seerrState,
+                        paddingStart = paddingStart,
+                        paddingEnd = paddingEnd,
+                        viewModel = seerrViewModel,
                     )
                 }
                 Spacer(Modifier.height(paddingBottom))

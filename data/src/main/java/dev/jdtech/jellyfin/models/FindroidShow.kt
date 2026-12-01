@@ -31,7 +31,15 @@ data class FindroidShow(
     val trailer: String?,
     override val images: FindroidImages,
     override val chapters: List<FindroidChapter> = emptyList(),
+    val tmdbId: Int? = null,
 ) : FindroidItem
+
+internal fun Map<String, String?>?.tmdbId(): Int? =
+    this?.entries
+        ?.firstOrNull { it.key.equals("tmdb", ignoreCase = true) }
+        ?.value
+        ?.toIntOrNull()
+        ?.takeIf { it > 0 }
 
 fun BaseItemDto.toFindroidShow(jellyfinRepository: JellyfinRepository): FindroidShow {
     return FindroidShow(
@@ -56,6 +64,7 @@ fun BaseItemDto.toFindroidShow(jellyfinRepository: JellyfinRepository): Findroid
         endDate = endDate,
         trailer = remoteTrailers?.getOrNull(0)?.url,
         images = toFindroidImages(jellyfinRepository),
+        tmdbId = providerIds.tmdbId(),
     )
 }
 

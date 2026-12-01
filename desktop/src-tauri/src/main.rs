@@ -120,6 +120,7 @@ fn main() {
             seerr::seerr_disconnect,
             seerr::seerr_browse,
             seerr::seerr_title,
+            seerr::seerr_match,
             seerr::seerr_details,
             seerr::seerr_filter_options,
             seerr::seerr_open_link,

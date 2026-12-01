@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 use tauri::State;
 use uuid::Uuid;
 
-const FIELDS: &str = "Overview,Genres,ProductionYear,OfficialRating,MediaSources,People,ChildCount,ParentId,SeriesId,SeriesPrimaryImageTag,ParentBackdropItemId,ParentBackdropImageTags";
+const FIELDS: &str = "Overview,Genres,ProductionYear,OfficialRating,MediaSources,People,ChildCount,ParentId,SeriesId,SeriesPrimaryImageTag,ParentBackdropItemId,ParentBackdropImageTags,ProviderIds";
 
 impl App {
     pub fn request(&self, p: &Profile, method: Method, path: &str) -> Result<RequestBuilder> {

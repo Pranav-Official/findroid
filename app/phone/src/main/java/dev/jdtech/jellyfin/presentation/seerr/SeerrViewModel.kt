@@ -44,7 +44,7 @@ constructor(
     private val client: SeerrClient,
     preferences: AppPreferences,
     database: ServerDatabaseDao,
-) : ViewModel() {
+) : ViewModel(), SeerrMetadataHost {
     private val _state = MutableStateFlow(SeerrState())
     val state = _state.asStateFlow()
     private var profile: String? = null
@@ -187,16 +187,16 @@ constructor(
         }
     }
 
-    suspend fun details(
+    override suspend fun details(
         connection: SeerrConnection,
         kind: String,
         id: Int,
         section: String,
-        number: Int = 0,
-        page: Int = 1,
+        number: Int,
+        page: Int,
     ) = client.details(connection, kind, id, section, number, page)
 
-    fun open(title: SeerrTitle) {
+    override fun open(title: SeerrTitle) {
         val connection = _state.value.connection ?: return
         _state.value.selected?.takeIf { it.key != title.key }?.let(detailHistory::add)
         _state.update {

@@ -56,8 +56,14 @@ import dev.jdtech.jellyfin.presentation.film.components.ItemHeader
 import dev.jdtech.jellyfin.presentation.film.components.ItemPoster
 import dev.jdtech.jellyfin.presentation.film.components.ItemTopBar
 import dev.jdtech.jellyfin.presentation.film.components.OverviewText
+import dev.jdtech.jellyfin.presentation.seerr.LibraryCombinedSeasonsSection
+import dev.jdtech.jellyfin.presentation.seerr.LibrarySeerrMetadataSection
+import dev.jdtech.jellyfin.presentation.seerr.LibrarySeerrPreviewOverlay
+import dev.jdtech.jellyfin.presentation.seerr.LibrarySeerrState
+import dev.jdtech.jellyfin.presentation.seerr.LibrarySeerrViewModel
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.presentation.theme.spacings
+import dev.jdtech.jellyfin.presentation.utils.LocalOfflineMode
 import dev.jdtech.jellyfin.presentation.utils.rememberSafePadding
 import dev.jdtech.jellyfin.utils.getShowDateString
 import java.util.UUID
@@ -74,41 +80,65 @@ fun ShowScreen(
 ) {
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
+    val isOfflineMode = LocalOfflineMode.current
+    val seerrViewModel: LibrarySeerrViewModel = hiltViewModel()
 
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val seerrState by seerrViewModel.state.collectAsStateWithLifecycle()
 
-    LaunchedEffect(true) { viewModel.loadShow(showId = showId) }
+    LaunchedEffect(showId) { viewModel.loadShow(showId = showId) }
+    LaunchedEffect(state.show, isOfflineMode) {
+        val show = state.show
+        if (!isOfflineMode && show != null) {
+            seerrViewModel.bind(
+                kind = "tv",
+                tmdbId = show.tmdbId,
+                name = show.name,
+                year = show.productionYear,
+            )
+        }
+    }
 
-    ShowScreenLayout(
-        state = state,
-        onAction = { action ->
-            when (action) {
-                is ShowAction.Play -> {
-                    val intent = Intent(context, PlayerActivity::class.java)
-                    intent.putExtra("itemId", showId.toString())
-                    intent.putExtra("itemKind", BaseItemKind.SERIES.serialName)
-                    context.startActivity(intent)
-                }
-                is ShowAction.PlayTrailer -> {
-                    try {
-                        uriHandler.openUri(action.trailer)
-                    } catch (e: IllegalArgumentException) {
-                        Toast.makeText(context, e.localizedMessage, Toast.LENGTH_SHORT).show()
+    Box(modifier = Modifier.fillMaxSize()) {
+        ShowScreenLayout(
+            state = state,
+            seerrState = seerrState,
+            seerrViewModel = seerrViewModel,
+            onAction = { action ->
+                when (action) {
+                    is ShowAction.Play -> {
+                        val intent = Intent(context, PlayerActivity::class.java)
+                        intent.putExtra("itemId", showId.toString())
+                        intent.putExtra("itemKind", BaseItemKind.SERIES.serialName)
+                        context.startActivity(intent)
                     }
+                    is ShowAction.PlayTrailer -> {
+                        try {
+                            uriHandler.openUri(action.trailer)
+                        } catch (e: IllegalArgumentException) {
+                            Toast.makeText(context, e.localizedMessage, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    is ShowAction.OnBackClick -> navigateBack()
+                    is ShowAction.OnHomeClick -> navigateHome()
+                    is ShowAction.NavigateToItem -> navigateToItem(action.item)
+                    is ShowAction.NavigateToPerson -> navigateToPerson(action.personId)
+                    else -> Unit
                 }
-                is ShowAction.OnBackClick -> navigateBack()
-                is ShowAction.OnHomeClick -> navigateHome()
-                is ShowAction.NavigateToItem -> navigateToItem(action.item)
-                is ShowAction.NavigateToPerson -> navigateToPerson(action.personId)
-                else -> Unit
-            }
-            viewModel.onAction(action)
-        },
-    )
+                viewModel.onAction(action)
+            },
+        )
+        LibrarySeerrPreviewOverlay(seerrState = seerrState, viewModel = seerrViewModel)
+    }
 }
 
 @Composable
-private fun ShowScreenLayout(state: ShowState, onAction: (ShowAction) -> Unit) {
+private fun ShowScreenLayout(
+    state: ShowState,
+    onAction: (ShowAction) -> Unit,
+    seerrState: LibrarySeerrState = LibrarySeerrState(),
+    seerrViewModel: LibrarySeerrViewModel? = null,
+) {
     val safePadding = rememberSafePadding()
 
     val paddingStart = safePadding.start + MaterialTheme.spacings.default
@@ -253,7 +283,16 @@ private fun ShowScreenLayout(state: ShowState, onAction: (ShowAction) -> Unit) {
                     }
                 }
 
-                if (state.seasons.isNotEmpty()) {
+                if (seerrViewModel != null && seerrState.connected && seerrState.title != null) {
+                    LibraryCombinedSeasonsSection(
+                        librarySeasons = state.seasons,
+                        seerrState = seerrState,
+                        paddingStart = paddingStart,
+                        paddingEnd = paddingEnd,
+                        onOpenSeason = { season -> onAction(ShowAction.NavigateToItem(season)) },
+                        viewModel = seerrViewModel,
+                    )
+                } else if (state.seasons.isNotEmpty()) {
                     Column(modifier = Modifier.padding(start = paddingStart, end = paddingEnd)) {
                         Text(
                             text = stringResource(CoreR.string.seasons),
@@ -284,6 +323,14 @@ private fun ShowScreenLayout(state: ShowState, onAction: (ShowAction) -> Unit) {
                             onAction(ShowAction.NavigateToPerson(personId))
                         },
                         contentPadding = PaddingValues(start = paddingStart, end = paddingEnd),
+                    )
+                }
+                if (seerrViewModel != null) {
+                    LibrarySeerrMetadataSection(
+                        seerrState = seerrState,
+                        paddingStart = paddingStart,
+                        paddingEnd = paddingEnd,
+                        viewModel = seerrViewModel,
                     )
                 }
                 Spacer(Modifier.height(paddingBottom))

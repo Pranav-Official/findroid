@@ -50,7 +50,13 @@ internal data class SeerrQuality(
 
 internal data class SeerrQualityChoice(val serverId: Int, val profileId: Int)
 
-internal data class SeerrSeason(val number: Int, val status: Int)
+internal data class SeerrSeason(
+    val number: Int,
+    val status: Int,
+    val name: String = "",
+    val poster: String? = null,
+    val episodeCount: Int = 0,
+)
 
 internal data class SeerrTitle(
     val id: Int,
@@ -309,6 +315,24 @@ constructor(@ApplicationContext context: Context, private val jellyfin: Jellyfin
         val data = fetch(endpoint(connection), connection.cookies, "$kind/$id")
         return data.toTitle(kind, connection.specials)
             ?: throw IOException("Seerr did not return this title.")
+    }
+
+    suspend fun resolveTitle(
+        connection: SeerrConnection,
+        kind: String,
+        tmdbId: Int?,
+        name: String,
+        year: Int?,
+    ): SeerrTitle? {
+        require(kind in listOf("movie", "tv"))
+        if (tmdbId != null && tmdbId > 0) {
+            return title(connection, kind, tmdbId)
+        }
+        val query = name.trim()
+        if (query.isEmpty()) return null
+        val page = browse(connection, if (kind == "tv") SeerrFeed.Shows else SeerrFeed.Movies, query, 1)
+        val matched = pickSeerrSearchMatch(page.results, kind, query, year) ?: return null
+        return title(connection, kind, matched.id)
     }
 
     suspend fun filterOptions(
@@ -786,9 +810,13 @@ internal fun JSONObject.toTitle(defaultKind: String?, specials: Boolean): SeerrT
                 if (number < 0 || number == 0 && !specials || season.optInt("episodeCount", 1) <= 0)
                     return@mapNotNull null
                 SeerrSeason(
-                    number,
-                    availability[number]?.takeIf { it in 2..5 }
-                        ?: if (number in requested) 2 else 0,
+                    number = number,
+                    status =
+                        availability[number]?.takeIf { it in 2..5 }
+                            ?: if (number in requested) 2 else 0,
+                    name = season.nonBlank("name").orEmpty(),
+                    poster = season.artwork("posterPath", "w500"),
+                    episodeCount = season.optInt("episodeCount", 0),
                 )
             }
             .distinctBy { it.number }
@@ -796,4 +824,39 @@ internal fun JSONObject.toTitle(defaultKind: String?, specials: Boolean): SeerrT
         anime = kind == "tv" && objects("keywords").any { it.optInt("id") == 210024 },
         metadata = toString(),
     )
+}
+
+private fun normalizeSeerrTitle(value: String): String =
+    buildString(value.length) {
+        value.forEach { ch -> if (ch.isLetterOrDigit()) append(ch.lowercaseChar()) }
+    }
+
+internal fun pickSeerrSearchMatch(
+    results: List<SeerrTitle>,
+    kind: String,
+    name: String,
+    year: Int?,
+): SeerrTitle? {
+    val target = normalizeSeerrTitle(name)
+    val candidates = results.filter { it.kind == kind && it.id > 0 }
+    if (candidates.isEmpty()) return null
+
+    fun exactName(title: SeerrTitle): Boolean {
+        if (target.isEmpty()) return false
+        if (normalizeSeerrTitle(title.name) == target) return true
+        val raw = runCatching { JSONObject(title.metadata) }.getOrNull() ?: return false
+        return listOf("title", "name", "originalTitle", "originalName").any { field ->
+            raw.nonBlank(field)?.let(::normalizeSeerrTitle) == target
+        }
+    }
+
+    fun yearClose(title: SeerrTitle): Boolean {
+        val got = title.year.toIntOrNull() ?: return false
+        return year != null && kotlin.math.abs(year - got) <= 1
+    }
+
+    return candidates.firstOrNull { exactName(it) && yearClose(it) }
+        ?: candidates.firstOrNull(::exactName)
+        ?: candidates.firstOrNull(::yearClose)
+        ?: candidates.firstOrNull()
 }

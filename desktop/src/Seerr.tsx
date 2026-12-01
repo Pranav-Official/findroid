@@ -25,9 +25,9 @@ import { call, message } from './model';
 import { SeerrFilters, filterCount, type Filters } from './SeerrFilters';
 import { DetailSummary, SeerrMetadata, type RichMetadata } from './SeerrMetadata';
 
-type Kind = 'movie' | 'tv';
+export type Kind = 'movie' | 'tv';
 type Feed = 'trending' | Kind | 'requests';
-type Connection = {
+export type Connection = {
   followJellyfin: boolean;
   port: number;
   address: string;
@@ -35,7 +35,22 @@ type Connection = {
   partial: boolean;
   specials: boolean;
 };
-type Season = { seasonNumber: number; status: number; episodeCount?: number };
+export type Season = {
+  seasonNumber: number;
+  status: number;
+  episodeCount?: number;
+  name?: string;
+  posterPath?: string;
+  airDate?: string;
+};
+export type SeerrSeasonEntry = {
+  seasonNumber: number;
+  status: number;
+  episodeCount?: number;
+  name?: string;
+  posterPath?: string;
+  airDate?: string;
+};
 type MemberRequest = {
   id: number;
   type: Kind;
@@ -67,7 +82,7 @@ type Quality = {
   defaultProfileId: number | null;
   profiles: { id: number; name: string }[];
 };
-type QualityChoice = { serverId: number; profileId: number };
+export type QualityChoice = { serverId: number; profileId: number };
 
 const feeds: { key: Feed; label: string }[] = [
   { key: 'trending', label: 'Trending' },
@@ -75,7 +90,7 @@ const feeds: { key: Feed; label: string }[] = [
   { key: 'tv', label: 'TV shows' },
   { key: 'requests', label: 'My requests' },
 ];
-const mediaStatus = [
+export const mediaStatus = [
   '',
   '',
   'Requested',
@@ -84,22 +99,23 @@ const mediaStatus = [
   'In Jellyfin',
   'Blocked by Seerr',
 ];
-const requestStatus = ['Request sent', 'Awaiting approval', 'Approved', 'Declined', 'Failed', 'Completed'];
+export const requestStatus = ['Request sent', 'Awaiting approval', 'Approved', 'Declined', 'Failed', 'Completed'];
 const nameOf = (title: Title) =>
   title.title || title.name || (title.mediaType === 'tv' ? 'TV show' : 'Movie');
 const focusId = (title: Title) => 'seerr-' + title.mediaType + '-' + title.id;
-const seasonLabel = (number: number) => (number === 0 ? 'Specials' : 'Season ' + number);
+export const seasonLabel = (number: number) => (number === 0 ? 'Specials' : 'Season ' + number);
 const titleMeta = (title: Title) =>
   [title.mediaType === 'tv' ? 'TV show' : 'Movie', (title.releaseDate || title.firstAirDate)?.slice(0, 4)]
     .filter(Boolean)
     .join(' · ');
-const art = (path?: string, size = 'w500') =>
+export const seerrArt = (path?: string, size = 'w500') =>
   path && /^\/[A-Za-z0-9_-]+\.(jpg|png|webp)$/.test(path)
     ? 'https://image.tmdb.org/t/p/' + size + path
     : undefined;
-const activeSeason = (status?: number) => status !== undefined && status >= 2 && status <= 5;
+const art = seerrArt;
+export const activeSeason = (status?: number) => status !== undefined && status >= 2 && status <= 5;
 
-function seasonsOf(title: Title, specials: boolean) {
+export function seasonsOf(title: Title, specials: boolean): SeerrSeasonEntry[] {
   const requested = new Set(
     title.mediaInfo?.requests
       ?.filter((request) => !request.is4k && [1, 2, 5].includes(request.status))
@@ -111,11 +127,15 @@ function seasonsOf(title: Title, specials: boolean) {
   );
   return (title.seasons || [])
     .filter((season) => season.seasonNumber >= (specials ? 0 : 1) && (season.episodeCount ?? 1) > 0)
-    .map(({ seasonNumber }) => {
-      const existing = available.get(seasonNumber);
+    .map((season) => {
+      const existing = available.get(season.seasonNumber);
       return {
-        seasonNumber,
-        status: activeSeason(existing) ? existing! : requested.has(seasonNumber) ? 2 : 0,
+        seasonNumber: season.seasonNumber,
+        episodeCount: season.episodeCount,
+        name: season.name,
+        posterPath: season.posterPath,
+        airDate: season.airDate,
+        status: activeSeason(existing) ? existing! : requested.has(season.seasonNumber) ? 2 : 0,
       };
     })
     .sort((a, b) => a.seasonNumber - b.seasonNumber);
@@ -805,18 +825,20 @@ function SeerrSetup({
   );
 }
 
-function SeerrDetails({
+export function SeerrDetails({
   open,
   title,
   connection,
   close,
   showRequests,
+  backLabel = 'Back to Discover',
 }: {
   title: Title;
   open: (title: Title) => void;
   connection: Connection;
   close: (submitted: boolean) => void;
   showRequests: () => void;
+  backLabel?: string;
 }) {
   const [details, setDetails] = useState(title);
   const [chosen, setChosen] = useState<number[]>([]);
@@ -929,7 +951,7 @@ function SeerrDetails({
               disabled={busy && ready}
               onClick={() => close(receipt !== undefined)}
             >
-              <ArrowLeft /> Back to Discover
+              <ArrowLeft /> {backLabel}
             </button>
             <p className="seerr-kind">{titleMeta(details)}</p>
             <FittedTitle text={nameOf(details)} />
@@ -1015,7 +1037,7 @@ function SeerrDetails({
         {ready && <SeerrMetadata title={details} open={open} />}
       </div>
       {confirm && (
-        <Confirm
+        <SeerrConfirm
           title={details}
           selection={
             series
@@ -1035,7 +1057,7 @@ function SeerrDetails({
   );
 }
 
-function Confirm({
+export function SeerrConfirm({
   title,
   selection,
   cancel,
@@ -1080,6 +1102,9 @@ function Confirm({
     : [];
   const selected = profiles.find(({ id }) => id === profile);
   useEffect(() => {
+    focusTarget('seerr-cancel');
+  }, []);
+  useEffect(() => {
     if (profilesOpen) focusTarget(`seerr-quality-${profile ?? 'default'}`);
   }, [profilesOpen, profile]);
 
@@ -1096,10 +1121,11 @@ function Confirm({
         aria-labelledby="seerr-confirm"
         data-focus-scope="active"
         onKeyDown={(event) => {
-          if (profilesOpen && isBackKey(event.key)) {
+          if (isBackKey(event.key)) {
             event.preventDefault();
             event.stopPropagation();
-            closeProfiles();
+            if (profilesOpen) closeProfiles();
+            else cancel();
             return;
           }
           if (event.key !== 'Tab') return;

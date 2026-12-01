@@ -21,6 +21,7 @@ export interface Item {
   Frame?: string;
   People?: Item[];
   Role?: string;
+  ProviderIds?: Record<string, string>;
   UserData?: {
     Played?: boolean;
     IsFavorite?: boolean;
@@ -92,6 +93,12 @@ export const call = <T>(name: string, args?: Record<string, unknown>) => invoke<
 export const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 export const seconds = (ticks?: number) => (ticks || 0) / 10_000_000;
 export const isVideo = (item: Item) => ['Movie', 'Episode', 'Video'].includes(item.Type);
+export const tmdbIdOf = (item: Item): number | null => {
+  const entry = Object.entries(item.ProviderIds ?? {}).find(([key]) => key.toLowerCase() === 'tmdb');
+  if (!entry) return null;
+  const parsed = Number.parseInt(entry[1], 10);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
+};
 export const resumeAt = (item: Item) =>
   item.OfflinePosition ?? seconds(item.UserData?.PlaybackPositionTicks);
 export const episode = (item: Item) =>

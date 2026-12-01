@@ -142,4 +142,21 @@
     <string name="seerr_type_options">Start typing to search.</string>
     <string name="seerr_no_options">No matches.</string>
     <string name="seerr_search_again">Search again</string>
+    <string name="seerr_in_library">In library</string>
+    <string name="seerr_request_badge">Request</string>
+    <string name="seerr_not_in_library">Not in library</string>
+    <string name="seerr_more_seasons">More seasons on Seerr</string>
+    <plurals name="seerr_missing_seasons_hint">
+        <item quantity="one">%1$d season is not in your library yet.</item>
+        <item quantity="other">%1$d seasons are not in your library yet.</item>
+    </plurals>
+    <string name="seerr_all_requested_hint">All available seasons have been requested.</string>
+    <string name="seerr_from_seerr">From Seerr</string>
+    <string name="seerr_load_failed">Couldn’t load Seerr details: %1$s</string>
+    <plurals name="seerr_episode_count">
+        <item quantity="one">%1$d episode</item>
+        <item quantity="other">%1$d episodes</item>
+    </plurals>
+    <string name="seerr_request_missing_seasons">Request missing seasons</string>
+    <string name="seerr_request_single_season">Request %1$s</string>
 </resources>
