@@ -76,6 +76,7 @@ export function App() {
   const [homeStatus, setHomeStatus] = useState({ busy: true, error: '' });
   const [playing, setPlaying] = useState<Playing>();
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
   const [toast, setToast] = useState('');
   const [launchError, setLaunchError] = useState('');
   const history = useRef<{ route: Route; focus?: string; scroll: number }[]>([]);
@@ -165,6 +166,7 @@ export function App() {
     if (top) history.current = [];
     else history.current.push({ route, focus: activeFocus(), scroll: content.current?.scrollTop ?? 0 });
     setRoute(next);
+    setScrolled(false);
     content.current?.scrollTo(0, 0);
     requestFocus();
   }
@@ -172,6 +174,7 @@ export function App() {
     const old = history.current.pop();
     if (old) {
       setRoute(old.route);
+      setScrolled(old.scroll > 20);
       requestFocus(old.focus, old.scroll);
     } else if (route.view !== 'home') go(initialRoute, true);
   }
@@ -302,6 +305,14 @@ export function App() {
     return <Login onDone={updateSession} onBack={profile ? back : undefined} />;
   }
   const featured = home.resume[0] ?? home.suggestions[0] ?? home.latest[0] ?? home.next[0];
+  const featuredEyebrow = home.resume[0]
+    ? 'Continue Watching'
+    : home.suggestions[0]
+      ? 'Featured'
+      : home.latest[0]
+        ? 'Recently Added'
+        : 'Next Up';
+  const hasCinemaHero = (route.view === 'home' && !!featured) || route.view === 'details';
   const shelves = [
     { name: 'Continue Watching', items: home.resume, frame: true },
     { name: 'Next Up', items: home.next, frame: true },
@@ -315,8 +326,8 @@ export function App() {
     .flatMap((name) => shelves.find((s) => s.name === name) ?? []);
   return (
     <>
-      <div className="shell" inert={!!playing}>
-        <header className="navigation" data-focus-row>
+      <div className={'shell' + (hasCinemaHero ? ' has-cinema-hero' : '')} inert={!!playing}>
+        <header className="navigation" data-scrolled={scrolled || undefined} data-focus-row>
           <button
             className="brand-button"
             aria-label="Findroid Home"
@@ -369,15 +380,22 @@ export function App() {
             </button>
           </div>
         </header>
-        <main className="content" ref={content}>
+        <main
+          className="content"
+          ref={content}
+          onScroll={(e) => {
+            const next = e.currentTarget.scrollTop > 20;
+            setScrolled((old) => (old === next ? old : next));
+          }}
+        >
           <div hidden={route.view === 'details' || route.view === 'seerr-title'}>
             {backgroundView === 'home' && (
               <>
                 {featured ? (
-                  <Hero item={featured}>
+                  <Hero item={featured} eyebrow={featuredEyebrow} showProgress>
                     <PlayButton item={featured} initial onClick={() => play(featured)} />
                     <button
-                      className="pill secondary"
+                      className="pill secondary hero-glass"
                       data-focus-id="feature-details"
                       onClick={() => open(featured)}
                     >
@@ -830,10 +848,10 @@ function TitlePage({
           Back
         </button>
       </div>
-      <Hero item={item} compact>
+      <Hero item={item} compact showProgress>
         {isVideo(item) && <PlayButton item={item} initial onClick={() => play(item)} />}
         {isVideo(item) && resumeAt(item) > 0 && (
-          <button className="pill secondary" onClick={() => play(item, { start: true })}>
+          <button className="pill secondary hero-glass" onClick={() => play(item, { start: true })}>
             <Play />
             Start over
           </button>
@@ -845,11 +863,12 @@ function TitlePage({
           </button>
         )}
         {item.Type !== 'Person' && (
-          <>
+          <div className="action-dock">
             <button
               className="icon-button action-icon"
               data-focus-id="title-watch-later"
               aria-label={saved ? 'Remove from Watch Later' : 'Watch Later'}
+              title={saved ? 'Remove from Watch Later' : 'Watch Later'}
               aria-pressed={saved}
               onClick={() => void action('later', !saved)}
             >
@@ -859,6 +878,7 @@ function TitlePage({
               className="icon-button action-icon"
               data-focus-id="title-favorite"
               aria-label={item.UserData?.IsFavorite ? 'Remove favorite' : 'Add favorite'}
+              title={item.UserData?.IsFavorite ? 'Remove favorite' : 'Add favorite'}
               aria-pressed={!!item.UserData?.IsFavorite}
               onClick={() => void action('favorite', !item.UserData?.IsFavorite)}
             >
@@ -869,6 +889,7 @@ function TitlePage({
                 <button
                   className="icon-button action-icon"
                   aria-label={item.UserData?.Played ? 'Mark unwatched' : 'Mark watched'}
+                  title={item.UserData?.Played ? 'Mark unwatched' : 'Mark watched'}
                   aria-pressed={!!item.UserData?.Played}
                   onClick={() => void action('played', !item.UserData?.Played)}
                 >
@@ -877,13 +898,14 @@ function TitlePage({
                 <button
                   className="icon-button action-icon"
                   aria-label="Download"
+                  title="Download"
                   onClick={() => download(item)}
                 >
                   <Download />
                 </button>
               </>
             )}
-          </>
+          </div>
         )}
       </Hero>
       <div className="shelves">

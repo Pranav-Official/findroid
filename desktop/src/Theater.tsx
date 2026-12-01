@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import { focusTarget } from './focus';
 import { FittedTitle } from './FittedTitle';
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Clapperboard, Play, Plus, X } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Clapperboard, Play, Plus, Star, X } from 'lucide-react';
 import { call, episode, isVideo, message, resumeAt, seconds, type Item, type Session } from './model';
 
 export function Brand() {
@@ -31,46 +31,103 @@ export function Artwork({ src, className = '' }: { src?: string; className?: str
   );
 }
 
+export function formatDuration(totalMinutes: number): string {
+  const mins = Math.max(0, Math.round(totalMinutes));
+  if (mins < 60) return `${mins}m`;
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return m ? `${h}h ${String(m).padStart(2, '0')}m` : `${h}h`;
+}
+
+export function resumeProgress(item: Item): { percent: number; remaining?: string } | null {
+  const totalSec = seconds(item.RunTimeTicks);
+  const posSec = resumeAt(item);
+  if (item.UserData?.Played && posSec <= 0) return null;
+  const pct =
+    item.UserData?.PlayedPercentage ??
+    (totalSec > 0 && posSec > 0 ? (100 * posSec) / totalSec : 0);
+  if (!(pct > 0 && pct < 99.5)) return null;
+  const leftMin = totalSec > posSec ? Math.max(1, Math.round((totalSec - posSec) / 60)) : 0;
+  return {
+    percent: Math.min(100, Math.max(2, pct)),
+    remaining: leftMin > 0 ? `${formatDuration(leftMin)} left` : undefined,
+  };
+}
+
 export function Meta({ item }: { item: Item }) {
-  const runtime = item.RunTimeTicks && Math.round(seconds(item.RunTimeTicks) / 60);
-  const line = [
+  const runtime = item.RunTimeTicks ? Math.round(seconds(item.RunTimeTicks) / 60) : 0;
+  const parts = [
     episode(item),
-    item.ProductionYear,
-    item.OfficialRating,
-    runtime ? `${runtime} min` : '',
-    item.Genres?.slice(0, 2).join(' / '),
+    item.ProductionYear ? String(item.ProductionYear) : '',
+    runtime > 0 ? formatDuration(runtime) : '',
+    item.Genres?.slice(0, 2).join(' / ') ?? '',
   ].filter(Boolean);
-  return line.length ? (
-    <p className="meta">
-      {line.map((label, i) => (
-        <span key={i}>{label}</span>
+  const rating =
+    typeof item.CommunityRating === 'number' && item.CommunityRating > 0
+      ? item.CommunityRating.toFixed(1)
+      : '';
+  if (!item.OfficialRating && !parts.length && !rating) return null;
+  return (
+    <div className="meta">
+      {item.OfficialRating && <span className="meta-badge">{item.OfficialRating}</span>}
+      {parts.map((label, i) => (
+        <span className="meta-item" key={i}>
+          {label}
+        </span>
       ))}
-    </p>
-  ) : null;
+      {rating && (
+        <span className="meta-rating" aria-label={`Rated ${rating} out of 10`}>
+          <Star aria-hidden="true" fill="currentColor" />
+          {rating}
+        </span>
+      )}
+    </div>
+  );
 }
 
 export function Hero({
   item,
   children,
   compact = false,
+  eyebrow,
+  showProgress = false,
 }: {
   item: Item;
   children: ReactNode;
   compact?: boolean;
+  eyebrow?: string;
+  showProgress?: boolean;
 }) {
+  const progress = showProgress ? resumeProgress(item) : null;
+  const eyebrowText = [eyebrow, progress?.remaining].filter(Boolean).join(' · ');
   return (
-    <section className={'hero' + (compact ? ' detail-hero' : '')}>
+    <section className={'hero' + (compact ? ' detail-hero' : ' home-hero')}>
       {item.Backdrop && (
         <div
           className="hero-image"
           style={{ '--backdrop': `url("${item.Backdrop.replaceAll('"', '%22')}")` } as CSSProperties}
         />
       )}
-      <div className="hero-content">
-        <FittedTitle text={item.Name} />
-        <Meta item={item} />
-        {item.Overview && <p className="synopsis">{item.Overview}</p>}
-        <div className="actions" data-focus-row>
+      <div className="hero-foot">
+        <div className="hero-copy">
+          {eyebrowText && (
+            <p className="hero-eyebrow">
+              <span className="hero-eyebrow-dot" aria-hidden="true" />
+              {eyebrowText}
+            </p>
+          )}
+          <Meta item={item} />
+          <FittedTitle text={item.Name} />
+          {item.Overview && <p className="synopsis">{item.Overview}</p>}
+          {progress && (
+            <div className="hero-progress" aria-label={`${Math.round(progress.percent)}% watched`}>
+              <div className="hero-progress-track">
+                <i style={{ width: `${progress.percent}%` }} />
+              </div>
+            </div>
+          )}
+        </div>
+        <div className="actions hero-actions" data-focus-row>
           {children}
         </div>
       </div>
