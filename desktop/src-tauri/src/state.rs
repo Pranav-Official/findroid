@@ -19,6 +19,7 @@ pub struct App {
     pub proxy: String,
     pub config: Arc<Mutex<Config>>,
     pub fullscreen_guard: Arc<Mutex<Instant>>,
+    pub gamepad: crate::gamepad::GamepadRuntime,
     pub quick: Arc<Mutex<std::collections::HashMap<String, QuickConnect>>>,
     pub transfers: Arc<Mutex<std::collections::HashMap<String, Transfer>>>,
 }
@@ -68,6 +69,10 @@ pub const MIN_UI_SCALE: u8 = 1;
 pub const DEFAULT_UI_SCALE: u8 = 3;
 pub const MAX_UI_SCALE: u8 = 5;
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Preferences {
@@ -77,6 +82,12 @@ pub struct Preferences {
     pub quality: u32,
     pub skip_intro: bool,
     pub ui_scale: u8,
+    #[serde(default = "default_true")]
+    pub gamepad_enabled: bool,
+    #[serde(default)]
+    pub gamepad_prompts: crate::gamepad::ControllerPromptPreference,
+    #[serde(default = "default_true")]
+    pub gamepad_hints: bool,
 }
 
 impl Preferences {
@@ -98,6 +109,9 @@ impl Default for Preferences {
             quality: 0,
             skip_intro: false,
             ui_scale: DEFAULT_UI_SCALE,
+            gamepad_enabled: true,
+            gamepad_prompts: crate::gamepad::ControllerPromptPreference::Auto,
+            gamepad_hints: true,
         }
     }
 }
@@ -367,5 +381,31 @@ mod tests {
         .unwrap();
         let restored: Config = serde_json::from_str(&saved).unwrap();
         assert!(restored.fullscreen);
+    }
+
+    #[test]
+    fn gamepad_preferences_default_enabled_and_round_trip() {
+        let legacy: Preferences = serde_json::from_str(r#"{"quality":8}"#).unwrap();
+        assert!(legacy.gamepad_enabled);
+        assert!(legacy.gamepad_hints);
+        assert_eq!(
+            legacy.gamepad_prompts,
+            crate::gamepad::ControllerPromptPreference::Auto
+        );
+
+        let custom = Preferences {
+            gamepad_enabled: false,
+            gamepad_hints: false,
+            gamepad_prompts: crate::gamepad::ControllerPromptPreference::Playstation,
+            ..Preferences::default()
+        };
+        let encoded = serde_json::to_string(&custom).unwrap();
+        let decoded: Preferences = serde_json::from_str(&encoded).unwrap();
+        assert!(!decoded.gamepad_enabled);
+        assert!(!decoded.gamepad_hints);
+        assert_eq!(
+            decoded.gamepad_prompts,
+            crate::gamepad::ControllerPromptPreference::Playstation
+        );
     }
 }

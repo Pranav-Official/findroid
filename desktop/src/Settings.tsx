@@ -1,6 +1,8 @@
 import { useState } from 'react';
-import { Check, Monitor, RefreshCw, RotateCcw, Trash2, Tv } from 'lucide-react';
+import { Check, Gamepad2, Monitor, RefreshCw, RotateCcw, Trash2, Tv } from 'lucide-react';
 import { AddAccount, ChoiceList, RowOrder } from './Theater';
+import { GamepadBar, GamepadGlyph, type ControlHint } from './GamepadBar';
+import { useGamepadAction } from './gamepad';
 import {
   call,
   clampUiScale,
@@ -11,11 +13,31 @@ import {
   subtitlePresets,
   uiScaleLevels,
   uiScaleOption,
+  type ControllerPromptPreference,
+  type ControllerStyle,
+  type GamepadStatus,
   type Preferences,
   type Profile,
   type Session,
   type SubtitleStyle,
 } from './model';
+
+const settingsTabs = ['Accounts', 'Interface', 'Controller', 'Home', 'Playback', 'Subtitles'] as const;
+const promptModes: { value: ControllerPromptPreference; label: string }[] = [
+  { value: 'auto', label: 'Auto' },
+  { value: 'xbox', label: 'Xbox' },
+  { value: 'playstation', label: 'PlayStation' },
+];
+const controllerGuide: { glyph: ControlHint['glyph']; action: string; detail: string }[] = [
+  { glyph: 'dpad', action: 'Navigate', detail: 'Move focus with D-Pad or left stick' },
+  { glyph: 'confirm', action: 'Select', detail: 'Open title, toggle switch, or play / pause' },
+  { glyph: 'back', action: 'Back / Exit', detail: 'Go back a screen or close the player' },
+  { glyph: 'bumpers', action: 'Switch tabs / Seek', detail: 'Cycle views & settings, or seek −10s / +30s' },
+  { glyph: 'secondary', action: 'Search / Subtitles', detail: 'Open search while browsing, subtitles in player' },
+  { glyph: 'tertiary', action: 'Fullscreen / Quality', detail: 'Toggle fullscreen, or skip intro / quality in player' },
+  { glyph: 'triggers', action: 'Scroll / Big seek', detail: 'Page scroll while browsing, −30s / +60s in player' },
+  { glyph: 'menu', action: 'Settings / Play', detail: 'Open Settings while browsing, play / pause in player' },
+];
 
 const rgba = (hex: string, opacity: number) =>
   /^#[0-9a-f]{6}$/i.test(hex)
@@ -39,6 +61,8 @@ export function Settings({
   profile,
   profiles,
   preferences,
+  gamepadStatus,
+  controllerStyle,
   onPreferences,
   onSession,
   add,
@@ -47,14 +71,26 @@ export function Settings({
   profile: Profile;
   profiles: Profile[];
   preferences: Preferences;
+  gamepadStatus: GamepadStatus;
+  controllerStyle: ControllerStyle;
   onPreferences: (p: Preferences) => void;
   onSession: (s: Session) => void;
   add: () => void;
   notify: (text: string) => void;
 }) {
-  const [tab, setTab] = useState('Accounts');
+  const [tab, setTab] = useState<(typeof settingsTabs)[number]>('Accounts');
   const [remove, setRemove] = useState<Profile | null>(null);
   const [scanning, setScanning] = useState(false);
+
+  useGamepadAction((event) => {
+    if (event.action !== 'prev_tab' && event.action !== 'next_tab') return false;
+    const index = settingsTabs.indexOf(tab);
+    const delta = event.action === 'next_tab' ? 1 : -1;
+    const next = settingsTabs[(index + delta + settingsTabs.length) % settingsTabs.length];
+    setTab(next);
+    return true;
+  });
+
   async function account(command: string, id: string) {
     try {
       onSession(await call<Session>(command, { id }));
@@ -64,6 +100,17 @@ export function Settings({
   }
   const style = preferences.subtitles;
   const uiScale = uiScaleOption(preferences.ui_scale);
+  const gamepadEnabled = preferences.gamepad_enabled ?? true;
+  const gamepadHints = preferences.gamepad_hints ?? true;
+  const gamepadPrompts: ControllerPromptPreference = preferences.gamepad_prompts ?? 'auto';
+  const activePromptLabel =
+    promptModes.find((mode) => mode.value === gamepadPrompts)?.label ?? 'Auto';
+  const previewHints: ControlHint[] = [
+    { glyph: 'confirm', label: 'Select' },
+    { glyph: 'bumpers', label: 'Tabs' },
+    { glyph: 'secondary', label: 'Search' },
+    { glyph: 'back', label: 'Back' },
+  ];
   const edit = (patch: Partial<SubtitleStyle>) =>
     onPreferences({ ...preferences, subtitles: { ...style, ...patch } });
   const setUiScale = (level: number) =>
@@ -74,9 +121,9 @@ export function Settings({
         <h1>Settings</h1>
       </header>
       <ChoiceList
-        values={['Accounts', 'Interface', 'Home', 'Playback', 'Subtitles']}
+        values={[...settingsTabs]}
         active={tab}
-        onChange={setTab}
+        onChange={(value) => setTab(value as (typeof settingsTabs)[number])}
       />
       {tab === 'Accounts' && (
         <div className="settings-content">
@@ -224,6 +271,129 @@ export function Settings({
                   <span className="scale-pip" aria-hidden="true" />
                   <span>{option.label}</span>
                 </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+      {tab === 'Controller' && (
+        <div className="settings-content">
+          <div className="settings-heading">
+            <div>
+              <h2>Controller</h2>
+              <p className="settings-note">
+                Navigate Findroid and control playback natively with Xbox or PlayStation controllers on Linux.
+              </p>
+            </div>
+          </div>
+          <div className="settings-panel settings-stack">
+            <button
+              type="button"
+              className="seerr-address-mode settings-switch-row"
+              role="switch"
+              aria-checked={gamepadEnabled}
+              onClick={() => onPreferences({ ...preferences, gamepad_enabled: !gamepadEnabled })}
+            >
+              <span className="settings-switch-copy">
+                <strong>Enable controller support</strong>
+                <small>Listen for USB and Bluetooth gamepads when Findroid is focused.</small>
+              </span>
+              <span className="seerr-switch" aria-hidden="true">
+                <span />
+              </span>
+            </button>
+            <div className="controller-status-block settings-switch-divider">
+              <div className="controller-status-header">
+                <strong>Connected controllers</strong>
+                <span
+                  className={
+                    'controller-state-badge' +
+                    (gamepadStatus.controllers.length > 0 && gamepadEnabled ? ' is-live' : '')
+                  }
+                >
+                  <span className="controller-dot" aria-hidden="true" />
+                  {!gamepadStatus.available
+                    ? 'Unavailable'
+                    : gamepadStatus.controllers.length > 0
+                      ? `${gamepadStatus.controllers.length} connected`
+                      : 'None connected'}
+                </span>
+              </div>
+              {gamepadStatus.error ? (
+                <p className="controller-empty-note error">{gamepadStatus.error}</p>
+              ) : gamepadStatus.controllers.length > 0 ? (
+                <ul className="controller-device-list">
+                  {gamepadStatus.controllers.map((device) => (
+                    <li key={device.id}>
+                      <span className="controller-device-name">
+                        <Gamepad2 aria-hidden="true" />
+                        <span>{device.name}</span>
+                      </span>
+                      <span className="controller-style-tag">
+                        {device.style === 'playstation' ? 'PlayStation' : 'Xbox'}
+                        {gamepadStatus.active_id === device.id ? ' · Active' : ''}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="controller-empty-note">
+                  Connect an Xbox or PlayStation controller over USB or Bluetooth. Prompts appear automatically
+                  in the bottom-right corner once detected.
+                </p>
+              )}
+            </div>
+          </div>
+          <div className={'settings-panel settings-stack' + (!gamepadEnabled ? ' is-muted' : '')}>
+            <div>
+              <strong>Button icons</strong>
+              <p className="controller-field-note">
+                Auto matches the active controller’s icons (currently{' '}
+                {controllerStyle === 'playstation' ? 'PlayStation' : 'Xbox'}).
+              </p>
+              <ChoiceList
+                values={promptModes.map((mode) => mode.label)}
+                active={activePromptLabel}
+                onChange={(label) => {
+                  const chosen = promptModes.find((mode) => mode.label === label)?.value ?? 'auto';
+                  onPreferences({ ...preferences, gamepad_prompts: chosen });
+                }}
+              />
+            </div>
+            <button
+              type="button"
+              className="seerr-address-mode settings-switch-row settings-switch-divider"
+              role="switch"
+              disabled={!gamepadEnabled}
+              aria-checked={gamepadHints}
+              onClick={() => onPreferences({ ...preferences, gamepad_hints: !gamepadHints })}
+            >
+              <span className="settings-switch-copy">
+                <strong>Show bottom-right control hints</strong>
+                <small>Display a minimal Steam-style shortcut pill when a controller is connected.</small>
+              </span>
+              <span className="seerr-switch" aria-hidden="true">
+                <span />
+              </span>
+            </button>
+            <div className="controller-preview-box settings-switch-divider">
+              <span className="controller-preview-label">Bottom-right bar preview</span>
+              <GamepadBar inline hints={previewHints} style={controllerStyle} />
+            </div>
+          </div>
+          <div className="settings-panel">
+            <strong className="controller-guide-heading">Controls layout</strong>
+            <div className="controller-map-grid">
+              {controllerGuide.map((entry) => (
+                <div className="controller-map-row" key={entry.action}>
+                  <span className="controller-map-glyph">
+                    <GamepadGlyph glyph={entry.glyph} style={controllerStyle} />
+                  </span>
+                  <div className="controller-map-copy">
+                    <strong>{entry.action}</strong>
+                    <small>{entry.detail}</small>
+                  </div>
+                </div>
               ))}
             </div>
           </div>

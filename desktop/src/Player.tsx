@@ -17,6 +17,8 @@ import { captionCss } from './Settings';
 import { FittedTitle } from './FittedTitle';
 import { Timeline } from './Timeline';
 import { ChoiceList, StateMessage } from './Theater';
+import { GamepadBar, type ControlHint } from './GamepadBar';
+import { useGamepadAction } from './gamepad';
 import { focusTarget, isBackKey } from './focus';
 import {
   call,
@@ -26,6 +28,7 @@ import {
   qualityOptions,
   resumeAt,
   seconds,
+  type ControllerStyle,
   type Item,
   type Preferences,
   type Stream,
@@ -45,12 +48,14 @@ export function Player({
   close,
   next,
   fullscreen,
+  gamepadBar,
 }: {
   playing: Playing;
   preferences: Preferences;
   close: () => void;
   next: (item: Item) => void;
   fullscreen: () => void;
+  gamepadBar?: { show: boolean; style: ControllerStyle };
 }) {
   const { item, offline } = playing;
   const video = useRef<HTMLVideoElement>(null);
@@ -359,6 +364,77 @@ export function Player({
   const availableSubtitle = stream?.tracks.find((t) => t.index === subtitle && t.kind === 'subtitle');
   const serverAudio = stream?.tracks.filter((t) => t.kind === 'audio') ?? [];
   const serverSubtitles = stream?.tracks.filter((t) => t.kind === 'subtitle') ?? [];
+  const hasSubtitles = serverSubtitles.length > 0 || nativeTracks.length > 0;
+
+  useGamepadAction((event) => {
+    wake();
+    if (event.action === 'confirm' && !shown) {
+      toggle();
+      return true;
+    }
+    if (options) {
+      if (
+        event.action === 'prev_tab' ||
+        event.action === 'next_tab' ||
+        event.action === 'page_up' ||
+        event.action === 'page_down' ||
+        event.action === 'secondary' ||
+        event.action === 'tertiary' ||
+        event.action === 'menu'
+      ) {
+        return true;
+      }
+      return false;
+    }
+    switch (event.action) {
+      case 'prev_tab':
+        seek(position.current - 10);
+        return true;
+      case 'next_tab':
+        seek(position.current + 30);
+        return true;
+      case 'page_up':
+        seek(position.current - 30);
+        return true;
+      case 'page_down':
+        seek(position.current + 60);
+        return true;
+      case 'secondary':
+        if (hasSubtitles) choose('Subtitles');
+        else if (!offline) choose('Quality');
+        return true;
+      case 'tertiary':
+        if (segment) seek(seconds(segment.EndTicks));
+        else if (!offline) choose('Quality');
+        return true;
+      case 'menu':
+        toggle();
+        return true;
+      case 'fullscreen':
+        fullscreen();
+        return true;
+      default:
+        return false;
+    }
+  });
+
+  const playerHints: ControlHint[] = options
+    ? [
+        { glyph: 'confirm', label: 'Choose' },
+        { glyph: 'back', label: 'Done' },
+      ]
+    : [
+        { glyph: 'confirm', label: paused ? 'Play' : 'Pause' },
+        { glyph: 'bumpers', label: 'Seek' },
+        ...(segment
+          ? [{ glyph: 'tertiary' as const, label: `Skip ${segment.Type.toLowerCase()}` }]
+          : hasSubtitles
+            ? [{ glyph: 'secondary' as const, label: 'Subtitles' }]
+            : !offline
+              ? [{ glyph: 'tertiary' as const, label: 'Quality' }]
+              : []),
+        { glyph: 'back', label: 'Exit' },
+      ];
   return (
     <section
       className="player"
@@ -448,11 +524,20 @@ export function Player({
             )}
           </div>
           <div className="player-bottom">
-            {segment && !options && (
-              <button className="pill secondary segment" onClick={() => seek(seconds(segment.EndTicks))}>
-                Skip {segment.Type.toLowerCase()}
-                <SkipForward />
-              </button>
+            {((segment && !options) || (gamepadBar?.show && !options)) && (
+              <div className="player-bottom-meta">
+                {segment && !options ? (
+                  <button className="pill secondary segment" onClick={() => seek(seconds(segment.EndTicks))}>
+                    Skip {segment.Type.toLowerCase()}
+                    <SkipForward />
+                  </button>
+                ) : (
+                  <span />
+                )}
+                {gamepadBar?.show && !options && (
+                  <GamepadBar inline hints={playerHints} style={gamepadBar.style} />
+                )}
+              </div>
             )}
             <Timeline
               position={mediaTime}
@@ -658,6 +743,9 @@ export function Player({
               </div>
             )}
           </section>
+          {gamepadBar?.show && (
+            <GamepadBar hints={playerHints} style={gamepadBar.style} />
+          )}
         </div>
       )}
     </section>

@@ -36,6 +36,8 @@ import { Settings } from './Settings';
 import { Seerr, SeerrDetails, type Connection, type Title } from './Seerr';
 import { CombinedSeasonsSection, LibrarySeerrSection, useLibrarySeerr } from './LibrarySeerr';
 import { Player, type Playing } from './Player';
+import { GamepadBar, type ControlHint } from './GamepadBar';
+import { resolveControllerStyle, useGamepad } from './gamepad';
 import {
   call,
   isVideo,
@@ -86,6 +88,46 @@ export function App() {
   const profile = session?.profiles.find((p) => p.id === session.active);
   const preferences = session?.preferences;
   const uiScale = uiScaleOption(preferences?.ui_scale);
+  const gamepadEnabled = preferences?.gamepad_enabled ?? true;
+  const gamepadHintsEnabled = preferences?.gamepad_hints ?? true;
+
+  const gamepad = useGamepad(gamepadEnabled, {
+    onPrevTab: () => {
+      if (!profile || playing) return;
+      const current = functionBar.findIndex((entry) => entry.view === route.view);
+      const nextIndex = current === -1 ? 0 : (current - 1 + functionBar.length) % functionBar.length;
+      go({ view: functionBar[nextIndex].view }, true);
+    },
+    onNextTab: () => {
+      if (!profile || playing) return;
+      const current = functionBar.findIndex((entry) => entry.view === route.view);
+      const nextIndex = current === -1 ? 0 : (current + 1) % functionBar.length;
+      go({ view: functionBar[nextIndex].view }, true);
+    },
+    onSearch: () => {
+      if (!profile || playing) return;
+      go({ view: 'search' });
+    },
+    onSettings: () => {
+      if (!profile || playing) return;
+      go({ view: 'settings' });
+    },
+    onFullscreen: () => {
+      void fullscreen();
+    },
+    onScroll: (direction) => {
+      if (playing) return;
+      content.current?.scrollBy({
+        top: direction * Math.round((content.current.clientHeight || 600) * 0.65),
+        behavior: 'smooth',
+      });
+    },
+  });
+  const controllerStyle = resolveControllerStyle(
+    preferences?.gamepad_prompts,
+    gamepad.detectedStyle,
+  );
+  const showGamepadBar = gamepadEnabled && gamepadHintsEnabled && gamepad.connected;
 
   useLayoutEffect(() => {
     const root = document.documentElement;
@@ -395,6 +437,8 @@ export function App() {
                 profile={profile}
                 profiles={session.profiles}
                 preferences={preferences}
+                gamepadStatus={gamepad.status}
+                controllerStyle={controllerStyle}
                 onPreferences={(p) => void savePreferences(p)}
                 onSession={updateSession}
                 add={() => go({ view: 'login' })}
@@ -438,7 +482,11 @@ export function App() {
           close={closePlayer}
           next={(item) => play(item, { start: true })}
           fullscreen={() => void fullscreen()}
+          gamepadBar={{ show: showGamepadBar, style: controllerStyle }}
         />
+      )}
+      {!playing && showGamepadBar && (
+        <GamepadBar hints={browseHints(route, history.current.length > 0)} style={controllerStyle} />
       )}
       {toast && (
         <div className="toast" role="status">
@@ -447,6 +495,35 @@ export function App() {
       )}
     </>
   );
+}
+
+function browseHints(route: Route, hasHistory: boolean): ControlHint[] {
+  if (route.view === 'details' || route.view === 'seerr-title') {
+    return [
+      { glyph: 'confirm', label: 'Select' },
+      { glyph: 'back', label: 'Back' },
+      { glyph: 'secondary', label: 'Search' },
+    ];
+  }
+  if (route.view === 'settings') {
+    return [
+      { glyph: 'confirm', label: 'Select' },
+      { glyph: 'bumpers', label: 'Sections' },
+      { glyph: 'back', label: 'Back' },
+    ];
+  }
+  if (route.view === 'search') {
+    return [
+      { glyph: 'confirm', label: 'Select' },
+      { glyph: 'back', label: 'Back' },
+    ];
+  }
+  return [
+    { glyph: 'confirm', label: 'Select' },
+    { glyph: 'bumpers', label: 'Tabs' },
+    { glyph: 'secondary', label: 'Search' },
+    ...(route.view !== 'home' || hasHistory ? [{ glyph: 'back' as const, label: 'Back' }] : []),
+  ];
 }
 
 function Browse({

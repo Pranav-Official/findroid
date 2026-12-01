@@ -306,14 +306,25 @@ pub fn cancel_quick_connect(app: State<'_, App>, id: String) {
 }
 
 #[tauri::command]
-pub fn select_profile(app: State<'_, App>, id: String) -> Result<Value> {
-    app.edit(|c| {
-        if !c.profiles.iter().any(|p| p.id == id) {
+pub fn gamepad_status(app: State<'_, App>) -> crate::gamepad::GamepadStatus {
+    app.gamepad.snapshot()
+}
+
+#[tauri::command]
+pub fn select_profile(
+    handle: tauri::AppHandle,
+    app: State<'_, App>,
+    id: String,
+) -> Result<Value> {
+    let gamepad_enabled = app.edit(|c| {
+        let Some(profile) = c.profiles.iter().find(|p| p.id == id) else {
             return Err("Unknown account.".into());
-        }
+        };
+        let enabled = profile.preferences.gamepad_enabled;
         c.active = Some(id);
-        Ok(())
+        Ok(enabled)
     })?;
+    app.gamepad.set_enabled(&handle, gamepad_enabled);
     Ok(session(app))
 }
 
@@ -348,13 +359,20 @@ pub async fn remove_profile(app: State<'_, App>, id: String) -> Result<Value> {
 }
 
 #[tauri::command]
-pub fn save_preferences(app: State<'_, App>, preferences: Preferences) -> Result<()> {
+pub fn save_preferences(
+    handle: tauri::AppHandle,
+    app: State<'_, App>,
+    preferences: Preferences,
+) -> Result<()> {
     let preferences = preferences.normalized();
+    let gamepad_enabled = preferences.gamepad_enabled;
     let p = app.profile()?;
     app.edit_profile(&p.id, |p| {
         p.preferences = preferences;
         Ok(())
-    })
+    })?;
+    app.gamepad.set_enabled(&handle, gamepad_enabled);
+    Ok(())
 }
 
 #[tauri::command]

@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod api;
+mod gamepad;
 mod media;
 mod seerr;
 mod state;
@@ -128,6 +129,13 @@ fn main() {
             listener.set_nonblocking(true)?;
             let key = Uuid::new_v4().simple().to_string();
             let restore_fullscreen = config.fullscreen;
+            let initial_gamepad_enabled = config
+                .profiles
+                .iter()
+                .find(|p| Some(&p.id) == config.active.as_ref())
+                .map(|p| p.preferences.gamepad_enabled)
+                .unwrap_or(true);
+            let gamepad_runtime = gamepad::GamepadRuntime::new(initial_gamepad_enabled);
             let app = App {
                 seerr_reads: Arc::default(),
                 client: reqwest::Client::builder()
@@ -143,6 +151,7 @@ fn main() {
                     Instant::now()
                         + Duration::from_millis(if restore_fullscreen { 2000 } else { 800 }),
                 )),
+                gamepad: gamepad_runtime.clone(),
                 quick: Arc::new(Mutex::new(HashMap::new())),
                 transfers: Arc::new(Mutex::new(HashMap::new())),
             };
@@ -154,6 +163,7 @@ fn main() {
                     eprintln!("Media bridge stopped: {e}");
                 }
             });
+            gamepad::spawn(tauri.handle().clone(), gamepad_runtime);
             tauri.manage(app);
             if restore_fullscreen {
                 if let Some(window) = tauri.get_webview_window("main") {
@@ -186,6 +196,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             api::session,
             api::set_fullscreen,
+            api::gamepad_status,
             api::sign_in,
             api::start_quick_connect,
             api::poll_quick_connect,

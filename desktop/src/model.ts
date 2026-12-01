@@ -48,6 +48,49 @@ export interface SubtitleStyle {
   stroke: string;
   width: number;
 }
+export type ControllerStyle = 'xbox' | 'playstation';
+export type ControllerPromptPreference = 'auto' | ControllerStyle;
+
+export interface ConnectedGamepad {
+  id: number;
+  name: string;
+  style: ControllerStyle;
+  vendor_id: number | null;
+  product_id: number | null;
+}
+
+export interface GamepadStatus {
+  available: boolean;
+  enabled: boolean;
+  active_id: number | null;
+  active_style: ControllerStyle | null;
+  controllers: ConnectedGamepad[];
+  error: string | null;
+}
+
+export type GamepadAction =
+  | 'up'
+  | 'down'
+  | 'left'
+  | 'right'
+  | 'confirm'
+  | 'back'
+  | 'secondary'
+  | 'tertiary'
+  | 'prev_tab'
+  | 'next_tab'
+  | 'page_up'
+  | 'page_down'
+  | 'menu'
+  | 'fullscreen';
+
+export interface GamepadActionEvent {
+  action: GamepadAction;
+  style: ControllerStyle;
+  repeat: boolean;
+  controller: string;
+}
+
 export interface Preferences {
   rows: string[];
   hidden_rows: string[];
@@ -55,6 +98,9 @@ export interface Preferences {
   quality: number;
   skip_intro: boolean;
   ui_scale: number;
+  gamepad_enabled: boolean;
+  gamepad_prompts: ControllerPromptPreference;
+  gamepad_hints: boolean;
 }
 export interface Session {
   active: string | null;
