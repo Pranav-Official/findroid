@@ -396,34 +396,50 @@ export function RowOrder({
     onChange(next);
   }
   return (
-    <ul className="settings-list">
-      {rows.map((row, i) => (
-        <li key={row}>
-          <label className="toggle shelf-toggle">
-            <input type="checkbox" checked={!hidden.includes(row)} onChange={() => onToggle(row)} />
-            {row}
-          </label>
-          <div className="actions" data-focus-row>
-            <button
-              className="icon-button"
-              aria-label={`Move ${row} up`}
-              disabled={!i}
-              onClick={() => move(i, -1)}
-            >
-              <ArrowUp />
-            </button>
-            <button
-              className="icon-button"
-              aria-label={`Move ${row} down`}
-              disabled={i === rows.length - 1}
-              onClick={() => move(i, 1)}
-            >
-              <ArrowDown />
-            </button>
-          </div>
-        </li>
-      ))}
-    </ul>
+    <div className="settings-panel">
+      <ul className="settings-list">
+        {rows.map((row, i) => {
+          const visible = !hidden.includes(row);
+          return (
+            <li key={row}>
+              <button
+                type="button"
+                className="seerr-address-mode settings-switch-row"
+                role="switch"
+                aria-checked={visible}
+                onClick={() => onToggle(row)}
+              >
+                <span className="settings-switch-copy">
+                  <strong>{row}</strong>
+                  <small>{visible ? 'Shown on Home' : 'Hidden from Home'}</small>
+                </span>
+                <span className="seerr-switch" aria-hidden="true">
+                  <span />
+                </span>
+              </button>
+              <div className="actions" data-focus-row>
+                <button
+                  className="icon-button"
+                  aria-label={`Move ${row} up`}
+                  disabled={!i}
+                  onClick={() => move(i, -1)}
+                >
+                  <ArrowUp />
+                </button>
+                <button
+                  className="icon-button"
+                  aria-label={`Move ${row} down`}
+                  disabled={i === rows.length - 1}
+                  onClick={() => move(i, 1)}
+                >
+                  <ArrowDown />
+                </button>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }
 

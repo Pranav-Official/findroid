@@ -1,15 +1,20 @@
 package dev.jdtech.jellyfin.presentation.film.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -17,6 +22,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -28,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -56,12 +63,14 @@ internal fun HomeFeature(
     onResume: (() -> Unit)? = null,
 ) {
     BoxWithConstraints(modifier.fillMaxWidth()) {
-        val heroHeight = if (maxWidth > 600.dp) 382.dp else 288.dp
+        val heroHeight = if (maxWidth > 600.dp) 388.dp else 296.dp
+        val heroShape = RoundedCornerShape(20.dp)
         Box(
             modifier =
                 Modifier.fillMaxWidth()
-                    .clip(MaterialTheme.shapes.large)
+                    .clip(heroShape)
                     .background(ProjectorInk)
+                    .border(1.dp, Color.White.copy(alpha = 0.10f), heroShape)
                     .heightIn(min = heroHeight),
         ) {
             StudioArtwork(
@@ -72,9 +81,9 @@ internal fun HomeFeature(
                 Modifier.matchParentSize()
                     .background(
                         Brush.verticalGradient(
-                            0f to ProjectorInk.copy(alpha = 0.04f),
-                            0.42f to ProjectorInk.copy(alpha = 0.20f),
-                            0.78f to ProjectorInk.copy(alpha = 0.86f),
+                            0f to ProjectorInk.copy(alpha = 0.06f),
+                            0.38f to ProjectorInk.copy(alpha = 0.24f),
+                            0.74f to ProjectorInk.copy(alpha = 0.88f),
                             1f to ProjectorInk,
                         ),
                     ),
@@ -82,7 +91,7 @@ internal fun HomeFeature(
             Column(
                 modifier =
                     Modifier.align(Alignment.BottomStart)
-                        .widthIn(max = 480.dp)
+                        .widthIn(max = 500.dp)
                         .padding(horizontal = 20.dp, vertical = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -95,15 +104,26 @@ internal fun HomeFeature(
                 )
                 val context =
                     when (item) {
-                        is FindroidEpisode -> item.seriesName
-                        is FindroidMovie -> item.genres.take(2).joinToString(" · ")
-                        is FindroidShow -> item.genres.take(2).joinToString(" · ")
+                        is FindroidEpisode ->
+                            "${item.seriesName} · S${item.parentIndexNumber} E${item.indexNumber}"
+                        is FindroidMovie ->
+                            listOfNotNull(
+                                    item.productionYear?.toString(),
+                                    item.genres.take(2).joinToString(" · ").takeIf { it.isNotBlank() },
+                                )
+                                .joinToString(" · ")
+                        is FindroidShow ->
+                            listOfNotNull(
+                                    item.productionYear?.toString(),
+                                    item.genres.take(2).joinToString(" · ").takeIf { it.isNotBlank() },
+                                )
+                                .joinToString(" · ")
                         else -> ""
                     }
                 if (context.isNotBlank()) {
                     Text(
                         context,
-                        color = ProjectorCoral,
+                        color = ProjectorIvory.copy(alpha = 0.82f),
                         style = MaterialTheme.typography.labelLarge,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -117,15 +137,19 @@ internal fun HomeFeature(
                                 1f,
                             )
                         },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),
                         color = ProjectorLime,
                         trackColor = ProjectorIvory.copy(alpha = 0.24f),
                     )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Button(
                         onClick = onResume ?: onDetails,
-                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(14.dp),
                         colors =
                             ButtonDefaults.buttonColors(
                                 containerColor = ProjectorLime,
@@ -144,9 +168,16 @@ internal fun HomeFeature(
                         )
                     }
                     if (onResume != null) {
-                        TextButton(
+                        OutlinedButton(
                             onClick = onDetails,
-                            colors = ButtonDefaults.textButtonColors(contentColor = ProjectorIvory),
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)),
+                            colors =
+                                ButtonDefaults.outlinedButtonColors(
+                                    containerColor = ProjectorInk.copy(alpha = 0.68f),
+                                    contentColor = ProjectorIvory,
+                                ),
                         ) {
                             Text(stringResource(R.string.studio_details))
                         }

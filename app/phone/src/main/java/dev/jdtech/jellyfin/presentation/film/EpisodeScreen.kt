@@ -52,6 +52,7 @@ import dev.jdtech.jellyfin.presentation.film.components.ExtraInfoText
 import dev.jdtech.jellyfin.presentation.film.components.ItemButtonsBar
 import dev.jdtech.jellyfin.presentation.film.components.ItemHeader
 import dev.jdtech.jellyfin.presentation.film.components.ItemTopBar
+import dev.jdtech.jellyfin.presentation.film.components.ItemTopBarPill
 import dev.jdtech.jellyfin.presentation.film.components.OverviewText
 import dev.jdtech.jellyfin.presentation.film.components.VideoMetadataBar
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
@@ -180,27 +181,28 @@ private fun EpisodeScreenLayout(
                 )
                 Column(modifier = Modifier.padding(start = paddingStart, end = paddingEnd)) {
                     Spacer(Modifier.height(MaterialTheme.spacings.small))
+                    val runtimeMinutes = episode.runtimeTicks.div(600000000)
+                    val metaParts =
+                        listOfNotNull(
+                            episode.premiereDate?.format(),
+                            runtimeMinutes
+                                .takeIf { it > 0 }
+                                ?.let { stringResource(CoreR.string.runtime_minutes, it) },
+                        )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacings.small),
-                        verticalAlignment = Alignment.Bottom,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        episode.premiereDate?.let { premiereDate ->
+                        if (metaParts.isNotEmpty()) {
                             Text(
-                                text = premiereDate.format(),
+                                text = metaParts.joinToString(" · "),
                                 style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        Text(
-                            text =
-                                stringResource(
-                                    CoreR.string.runtime_minutes,
-                                    episode.runtimeTicks.div(600000000),
-                                ),
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
                         episode.communityRating?.let { communityRating ->
-                            Row(verticalAlignment = Alignment.Bottom) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
                                     painter = painterResource(CoreR.drawable.ic_star),
                                     contentDescription = null,
@@ -210,6 +212,7 @@ private fun EpisodeScreenLayout(
                                 Text(
                                     text = "%.1f".format(communityRating),
                                     style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                         }
@@ -277,27 +280,17 @@ private fun EpisodeScreenLayout(
             onBackClick = { onAction(EpisodeAction.OnBackClick) },
             onHomeClick = { onAction(EpisodeAction.OnHomeClick) },
         ) {
-            Spacer(modifier = Modifier.width(4.dp))
             state.episode?.let { episode ->
-                Button(
+                val label =
+                    episode.seasonName
+                        ?: stringResource(
+                            CoreR.string.season_number,
+                            episode.parentIndexNumber,
+                        )
+                ItemTopBarPill(
+                    text = label,
                     onClick = { onAction(EpisodeAction.NavigateToSeason(episode.seasonId)) },
-                    modifier = Modifier.alpha(0.7f),
-                    colors =
-                        ButtonDefaults.buttonColors(
-                            containerColor = Color.Black,
-                            contentColor = Color.White,
-                        ),
-                ) {
-                    episode.seasonName?.let { seasonName -> Text(seasonName) }
-                        ?: run {
-                            Text(
-                                stringResource(
-                                    CoreR.string.season_number,
-                                    episode.parentIndexNumber,
-                                ),
-                            )
-                        }
-                }
+                )
             }
         }
     }

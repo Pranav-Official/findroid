@@ -90,6 +90,7 @@ fun ItemButtonsBar(
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (showWatchLater) WatchLaterButton(item.id)
             TitleAction(
                 icon =
                     if (item.favorite) CoreR.drawable.ic_heart_filled else CoreR.drawable.ic_heart,
@@ -142,7 +143,6 @@ fun ItemButtonsBar(
                 }
             }
         }
-        if (showWatchLater) WatchLaterButton(item.id)
         if (downloaderState != null) {
             AnimatedVisibility(downloaderState.isDownloading) {
                 Column {

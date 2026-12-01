@@ -93,19 +93,19 @@ private fun ItemHeaderBase(
     Box(modifier = Modifier.fillMaxWidth().heightIn(min = 310.dp).clipToBounds()) {
         backdropImage()
         Canvas(modifier = Modifier.matchParentSize()) {
-            drawRect(Color.Black.copy(alpha = 0.1f))
+            drawRect(Color.Black.copy(alpha = 0.08f))
             drawRect(
                 Brush.verticalGradient(
-                    0f to backgroundColor.copy(alpha = 0.88f),
-                    0.24f to Color.Transparent,
+                    0f to backgroundColor.copy(alpha = 0.56f),
+                    0.26f to Color.Transparent,
                 ),
             )
             drawRect(
                 brush =
                     Brush.verticalGradient(
                         0f to Color.Transparent,
-                        0.40f to Color.Transparent,
-                        0.76f to backgroundColor.copy(alpha = 0.84f),
+                        0.36f to Color.Transparent,
+                        0.74f to backgroundColor.copy(alpha = 0.82f),
                         1f to backgroundColor,
                     ),
             )

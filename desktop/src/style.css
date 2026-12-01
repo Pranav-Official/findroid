@@ -54,6 +54,11 @@ button {
   cursor: pointer;
   border: 0;
   background: transparent;
+  transition:
+    color 160ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    background-color 160ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    border-color 160ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    opacity 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 button:disabled {
   cursor: default;
@@ -178,10 +183,20 @@ p {
 .profile-button {
   display: inline-flex;
   align-items: center;
-  gap: 0.5rem;
-  min-height: 2.6rem;
-  border-radius: 30px;
-  padding: 0.25rem 0.5rem;
+  gap: 0.45rem;
+  min-height: 2.55rem;
+  border-radius: 999px;
+  padding: 0.22rem 0.65rem 0.22rem 0.26rem;
+  background: var(--raised);
+  border: 1px solid var(--line);
+}
+.profile-button:not(:disabled):hover,
+.profile-button[aria-current] {
+  border-color: #cce96075;
+  background: #2b223b;
+}
+.nav-utils .icon-button:not(:disabled):hover {
+  background: #ffffff12;
 }
 .avatar {
   display: grid;
@@ -191,11 +206,16 @@ p {
   height: 1.85rem;
   border-radius: 50%;
   font-weight: 750;
+  font-size: 0.88rem;
   color: var(--coral);
 }
 .profile-button > svg {
-  width: 0.86rem;
+  width: 0.92rem;
   color: var(--dim);
+}
+.profile-button[aria-current] > svg,
+.profile-button:hover > svg {
+  color: var(--lime);
 }
 .content {
   min-width: 0;
@@ -220,9 +240,9 @@ p {
   background-image: var(--backdrop);
   position: absolute;
   z-index: -3;
-  inset: 0 0 0 20%;
+  inset: 0 0 0 10%;
   background-size: cover;
-  background-position: center 42%;
+  background-position: center 38%;
 }
 .hero::before {
   position: absolute;
@@ -230,9 +250,9 @@ p {
   inset: 0;
   content: '';
   background:
-    linear-gradient(0deg, var(--ink) 0%, #15102213 42%, transparent 68%),
-    linear-gradient(90deg, var(--deep) 16%, #100c19ed 27%, #100c19a3 47%, #100c1910 80%),
-    linear-gradient(180deg, #15102250, transparent 40%);
+    linear-gradient(0deg, var(--ink) 0%, #151022d0 18%, #15102218 48%, transparent 72%),
+    linear-gradient(90deg, var(--deep) 12%, #100c19f0 28%, #100c199c 50%, #100c1914 84%),
+    linear-gradient(180deg, #15102260, transparent 36%);
 }
 .hero-content {
   width: min(68%, 52rem);
@@ -372,8 +392,13 @@ p {
   position: relative;
   width: 100%;
   aspect-ratio: 2 / 3;
-  border-radius: 9px;
+  border-radius: 11px;
   overflow: hidden;
+  border: 1px solid #ffffff14;
+  transition: border-color 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.tile:not(:disabled):hover .tile-image {
+  border-color: #d8f96580;
 }
 .frame .tile-image {
   aspect-ratio: 16 / 9;
@@ -385,7 +410,7 @@ p {
   display: grid;
   place-items: center;
   color: #776387;
-  background: #261c33;
+  background: linear-gradient(155deg, #2b203a, #1c1528);
 }
 .art img {
   position: absolute;
@@ -395,6 +420,12 @@ p {
   height: 100%;
   object-fit: cover;
   background: var(--raised);
+  transition: transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.tile:not(:disabled):hover .art img,
+.seerr-tile:not(:disabled):hover .art img,
+.seerr-related-tile:not(:disabled):hover .art img {
+  transform: scale(1.035);
 }
 .art > svg {
   width: 1.7rem;
@@ -432,14 +463,23 @@ p {
   border-radius: 9px;
   height: 100%;
 }
+.title-view {
+  position: relative;
+}
 .hero-back {
   position: absolute;
+  top: 1.15rem;
   left: var(--gutter);
   z-index: 2;
-  margin-top: 0.75rem;
 }
 .hero-back .quiet {
-  background: #151022d8;
+  background: #151022c8;
+  border: 1px solid #ffffff24;
+  backdrop-filter: blur(8px);
+}
+.hero-back .quiet:not(:disabled):hover {
+  background: #241b35e6;
+  border-color: #d8f96575;
 }
 .detail-hero {
   padding-top: 5rem;
@@ -497,11 +537,23 @@ p {
   border-color: #cce96082;
   background: #2f3025;
 }
+.browse-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.25rem;
+  padding-bottom: 0.9rem;
+  margin-bottom: 0.5rem;
+  border-bottom: 1px solid var(--line);
+}
+.browse-toolbar .choice-list {
+  margin: 0;
+}
 .browse-options {
   display: flex;
   align-items: center;
-  gap: 0.65rem;
-  margin-block: 1.1rem;
+  gap: 0.55rem;
   flex-wrap: wrap;
 }
 .browse-options label {
@@ -591,6 +643,53 @@ select {
   justify-content: space-between;
   gap: 1rem;
   flex-wrap: wrap;
+}
+.settings-panel {
+  margin-top: 1.15rem;
+  padding: 0.35rem 1.35rem;
+  border-radius: 0.95rem;
+  border: 1px solid var(--line);
+  background: var(--raised);
+}
+.settings-panel.settings-stack {
+  padding: 1.25rem 1.35rem;
+  display: grid;
+  gap: 1.15rem;
+}
+.settings-panel .settings-list {
+  margin: 0;
+  border-top: 0;
+}
+.settings-panel .settings-list li:last-child {
+  border-bottom: 0;
+}
+.settings-switch-row {
+  flex: 1;
+  min-width: 0;
+  padding: 0.55rem 0;
+}
+.settings-switch-copy {
+  display: grid;
+  gap: 0.16rem;
+}
+.settings-switch-copy small {
+  color: var(--dim);
+  font-size: 0.83rem;
+}
+.settings-switch-divider {
+  border-top: 1px solid var(--line);
+  padding-top: 1rem;
+  border-radius: 0;
+}
+.settings-footer-action {
+  margin-top: 1.1rem;
+}
+.settings-panel.caption-fields {
+  margin-top: 0;
+  padding: 1rem 1.35rem;
+}
+.settings-panel.caption-fields label:last-child {
+  border-bottom: 0;
 }
 .settings-note {
   margin-top: 0.4rem;
@@ -1083,6 +1182,7 @@ select {
   *::before,
   *::after {
     scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
   }
 }
 .quick-connect {
@@ -1189,6 +1289,11 @@ select {
   aspect-ratio: 2 / 3;
   border-radius: 0.75rem;
   overflow: hidden;
+  border: 1px solid #ffffff14;
+  transition: border-color 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.seerr-tile:not(:disabled):hover .seerr-poster .art {
+  border-color: #d8f96580;
 }
 .seerr-status {
   display: inline-block;
@@ -1223,10 +1328,14 @@ select {
   align-items: center;
   gap: 0.85rem;
   border: 1px solid var(--line);
-  border-radius: 0.7rem;
+  border-radius: 0.75rem;
   background: var(--raised);
-  padding: 0.5rem 0.75rem 0.5rem 0.5rem;
+  padding: 0.55rem 0.85rem 0.55rem 0.55rem;
   text-align: start;
+}
+.seerr-request-row:not(:disabled):hover {
+  border-color: #d8f96566;
+  background: #2a2039;
 }
 .seerr-request-row .art {
   width: 2.1rem;

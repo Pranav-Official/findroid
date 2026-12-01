@@ -522,15 +522,27 @@ internal fun LibrarySeerrPreviewOverlay(
                 )
                 Surface(
                     onClick = viewModel::closePreview,
-                    modifier = Modifier.align(Alignment.TopStart).padding(16.dp),
+                    modifier = Modifier.align(Alignment.TopStart).padding(16.dp).heightIn(min = 48.dp),
                     shape = RoundedCornerShape(24.dp),
-                    color = ProjectorInk,
+                    color = ProjectorInk.copy(alpha = 0.76f),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
                 ) {
-                    Text(
-                        stringResource(R.string.seerr_back),
-                        color = ProjectorIvory,
-                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            painterResource(CoreR.drawable.ic_arrow_left),
+                            contentDescription = null,
+                            tint = ProjectorIvory,
+                        )
+                        Text(
+                            stringResource(R.string.seerr_back),
+                            color = ProjectorIvory,
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
                 }
             }
             Column(

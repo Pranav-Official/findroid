@@ -1,12 +1,14 @@
 package dev.jdtech.jellyfin.presentation.film.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -19,9 +21,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.models.FindroidCollection
-import dev.jdtech.jellyfin.presentation.theme.ProjectorCoral
 import dev.jdtech.jellyfin.presentation.theme.ProjectorInk
 import dev.jdtech.jellyfin.presentation.theme.ProjectorIvory
+import dev.jdtech.jellyfin.presentation.theme.ProjectorLime
 
 @Composable
 internal fun LibraryTile(
@@ -30,13 +32,15 @@ internal fun LibraryTile(
     modifier: Modifier = Modifier,
 ) {
     val image = library.images.backdrop ?: library.images.primary
+    val shape = RoundedCornerShape(18.dp)
     Box(
         modifier =
             modifier
                 .fillMaxWidth()
-                .heightIn(min = 132.dp)
-                .clip(MaterialTheme.shapes.large)
-                .background(ProjectorInk)
+                .heightIn(min = 136.dp)
+                .clip(shape)
+                .background(MaterialTheme.colorScheme.surfaceContainer)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
                 .clickable(onClick = onClick),
     ) {
         if (image != null) {
@@ -45,7 +49,11 @@ internal fun LibraryTile(
         Box(
             Modifier.matchParentSize()
                 .background(
-                    Brush.verticalGradient(listOf(ProjectorInk.copy(alpha = .15f), ProjectorInk)),
+                    Brush.verticalGradient(
+                        0f to ProjectorInk.copy(alpha = 0.12f),
+                        0.65f to ProjectorInk.copy(alpha = 0.72f),
+                        1f to ProjectorInk.copy(alpha = 0.96f),
+                    ),
                 ),
         )
         if (image == null) {
@@ -53,7 +61,7 @@ internal fun LibraryTile(
                 painterResource(CoreR.drawable.ic_library),
                 contentDescription = null,
                 modifier = Modifier.align(Alignment.TopStart).padding(16.dp),
-                tint = ProjectorCoral,
+                tint = ProjectorLime.copy(alpha = 0.8f),
             )
         }
         Row(
@@ -69,7 +77,7 @@ internal fun LibraryTile(
             Icon(
                 painterResource(CoreR.drawable.ic_arrow_right),
                 contentDescription = null,
-                tint = ProjectorCoral,
+                tint = ProjectorLime,
             )
         }
     }

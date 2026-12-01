@@ -75,7 +75,12 @@ private fun DownloadsScreenLayout(state: CollectionState, onAction: (CollectionA
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             TopAppBar(
-                title = { Text(text = stringResource(CoreR.string.title_download)) },
+                title = {
+                    Text(
+                        text = stringResource(CoreR.string.title_download),
+                        style = MaterialTheme.typography.headlineMedium,
+                    )
+                },
                 windowInsets = WindowInsets.statusBars.union(WindowInsets.displayCutout),
                 scrollBehavior = scrollBehavior,
             )

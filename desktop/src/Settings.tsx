@@ -81,40 +81,45 @@ export function Settings({
       {tab === 'Accounts' && (
         <div className="settings-content">
           <div className="settings-heading">
-            <h2>Jellyfin accounts</h2>
+            <div>
+              <h2>Jellyfin accounts</h2>
+              <p className="settings-note">Switch profiles, add servers, or trigger a library refresh.</p>
+            </div>
             <AddAccount action={add} />
           </div>
-          <ul className="settings-list">
-            {profiles.map((p) => (
-              <li key={p.id}>
-                <div>
-                  <strong>
-                    {p.user} <span className="dim">on {p.server_name}</span>
-                  </strong>
-                  <small>{p.server}</small>
-                </div>
-                <div className="actions" data-focus-row>
-                  {p.id === profile.id ? (
-                    <span className="active-account">
-                      <Check />
-                      Active
-                    </span>
-                  ) : (
-                    <button className="pill secondary" onClick={() => void account('select_profile', p.id)}>
-                      Switch
+          <div className="settings-panel">
+            <ul className="settings-list">
+              {profiles.map((p) => (
+                <li key={p.id}>
+                  <div>
+                    <strong>
+                      {p.user} <span className="dim">on {p.server_name}</span>
+                    </strong>
+                    <small>{p.server}</small>
+                  </div>
+                  <div className="actions" data-focus-row>
+                    {p.id === profile.id ? (
+                      <span className="active-account">
+                        <Check />
+                        Active
+                      </span>
+                    ) : (
+                      <button className="pill secondary" onClick={() => void account('select_profile', p.id)}>
+                        Switch
+                      </button>
+                    )}
+                    <button
+                      className="icon-button"
+                      aria-label={`Remove ${p.user} from ${p.server_name}`}
+                      onClick={() => setRemove(p)}
+                    >
+                      <Trash2 />
                     </button>
-                  )}
-                  <button
-                    className="icon-button"
-                    aria-label={`Remove ${p.user} from ${p.server_name}`}
-                    onClick={() => setRemove(p)}
-                  >
-                    <Trash2 />
-                  </button>
-                </div>
-              </li>
-            ))}
-          </ul>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
           {remove && (
             <div className="confirm" role="alert">
               <p>Remove {remove.user} and this account’s local downloads?</p>
@@ -133,24 +138,26 @@ export function Settings({
             </div>
           )}
           {profile.admin && (
-            <button
-              className="pill secondary"
-              disabled={scanning}
-              onClick={async () => {
-                setScanning(true);
-                try {
-                  await call('scan_library');
-                  notify('Library scan started.');
-                } catch (e) {
-                  notify(message(e));
-                } finally {
-                  setScanning(false);
-                }
-              }}
-            >
-              <RefreshCw />
-              {scanning ? 'Starting scan…' : 'Scan library'}
-            </button>
+            <div className="settings-footer-action">
+              <button
+                className="pill secondary"
+                disabled={scanning}
+                onClick={async () => {
+                  setScanning(true);
+                  try {
+                    await call('scan_library');
+                    notify('Library scan started.');
+                  } catch (e) {
+                    notify(message(e));
+                  } finally {
+                    setScanning(false);
+                  }
+                }}
+              >
+                <RefreshCw />
+                {scanning ? 'Starting scan…' : 'Scan library'}
+              </button>
+            </div>
           )}
         </div>
       )}
@@ -224,7 +231,12 @@ export function Settings({
       )}
       {tab === 'Home' && (
         <div className="settings-content">
-          <h2>Home shelf order</h2>
+          <div className="settings-heading">
+            <div>
+              <h2>Home shelves</h2>
+              <p className="settings-note">Choose which shelves appear on Home and adjust their order.</p>
+            </div>
+          </div>
           <RowOrder
             rows={preferences.rows}
             hidden={preferences.hidden_rows}
@@ -242,31 +254,48 @@ export function Settings({
       )}
       {tab === 'Playback' && (
         <div className="settings-content">
-          <h2>Streaming quality</h2>
-          <ChoiceList
-            values={qualityOptions.map(qualityLabel)}
-            active={qualityLabel(preferences.quality)}
-            onChange={(label) =>
-              onPreferences({
-                ...preferences,
-                quality: qualityOptions.find((q) => qualityLabel(q) === label) ?? 0,
-              })
-            }
-          />
-          <label className="toggle">
-            <input
-              type="checkbox"
-              checked={preferences.skip_intro}
-              onChange={(e) => onPreferences({ ...preferences, skip_intro: e.target.checked })}
-            />
-            Automatically skip intros
-          </label>
+          <div className="settings-heading">
+            <div>
+              <h2>Playback</h2>
+              <p className="settings-note">Set your default stream bitrate and intro behavior.</p>
+            </div>
+          </div>
+          <div className="settings-panel settings-stack">
+            <div>
+              <strong>Streaming quality</strong>
+              <ChoiceList
+                values={qualityOptions.map(qualityLabel)}
+                active={qualityLabel(preferences.quality)}
+                onChange={(label) =>
+                  onPreferences({
+                    ...preferences,
+                    quality: qualityOptions.find((q) => qualityLabel(q) === label) ?? 0,
+                  })
+                }
+              />
+            </div>
+            <button
+              type="button"
+              className="seerr-address-mode settings-switch-row settings-switch-divider"
+              role="switch"
+              aria-checked={preferences.skip_intro}
+              onClick={() => onPreferences({ ...preferences, skip_intro: !preferences.skip_intro })}
+            >
+              <span className="settings-switch-copy">
+                <strong>Automatically skip intros</strong>
+                <small>Jump past marked intro segments when watching series.</small>
+              </span>
+              <span className="seerr-switch" aria-hidden="true">
+                <span />
+              </span>
+            </button>
+          </div>
         </div>
       )}
       {tab === 'Subtitles' && (
         <div className="settings-content captions-settings">
           <div>
-            <h2>Subtitle presets</h2>
+            <h2>Subtitle style</h2>
             <ChoiceList
               values={Object.keys(subtitlePresets)}
               active={
@@ -280,7 +309,7 @@ export function Settings({
               <span style={captionCss(style)}>We’re just getting started.</span>
             </div>
           </div>
-          <div className="caption-fields">
+          <div className="settings-panel caption-fields">
             <div className="font-options">
               <strong>Font</strong>
               <ChoiceList

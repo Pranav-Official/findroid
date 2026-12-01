@@ -1,12 +1,16 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import {
+  ArrowDown,
   ArrowLeft,
   ArrowRight,
+  ArrowUp,
+  ArrowUpDown,
   Bookmark,
   Check,
   Clock3,
   Download,
+  EyeOff,
   Heart,
   Keyboard as KeyboardIcon,
   Maximize,
@@ -583,7 +587,7 @@ function Browse({
           )}
         </>
       ) : (
-        <>
+        <div className="browse-toolbar">
           {!!libraries?.length && (
             <ChoiceList
               values={['All titles', ...libraries.map((i) => i.Name)]}
@@ -597,23 +601,27 @@ function Browse({
               data-initial
               onClick={() => reset(() => setSort(sorts[(sortIndex + 1) % sorts.length][0]))}
             >
-              Sort by {sorts[sortIndex][1]}
+              <ArrowUpDown aria-hidden="true" />
+              {sorts[sortIndex][1]}
             </button>
             <button
               className="choice"
+              aria-label={`Sort order: ${order}`}
               onClick={() => reset(() => setOrder((o) => (o === 'Ascending' ? 'Descending' : 'Ascending')))}
             >
-              {order === 'Ascending' ? 'Ascending' : 'Descending'}
+              {order === 'Ascending' ? <ArrowUp aria-hidden="true" /> : <ArrowDown aria-hidden="true" />}
+              {order === 'Ascending' ? 'A–Z' : 'Z–A'}
             </button>
             <button
               className="choice"
               aria-pressed={unwatched}
               onClick={() => reset(() => setUnwatched(!unwatched))}
             >
+              <EyeOff aria-hidden="true" />
               Unwatched
             </button>
           </div>
-        </>
+        </div>
       )}
       {busy && !page && <StateMessage title="Loading titles…" />}
       {error && (
@@ -733,10 +741,10 @@ function TitlePage({
     else open(i);
   }
   return (
-    <>
+    <div className="title-view">
       <div className="hero-back">
         <button
-          className="quiet"
+          className="pill quiet"
           data-focus-id="title-back"
           data-initial={(!isVideo(item) && !children.length) || undefined}
           onClick={back}
@@ -849,7 +857,7 @@ function TitlePage({
           openTitle={openSeerr}
         />
       )}
-    </>
+    </div>
   );
 }
 

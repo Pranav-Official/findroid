@@ -407,7 +407,10 @@ export function SeerrMetadata({ title, open }: { title: Title; open: (title: Tit
     ['Release date', title.releaseDate || title.firstAirDate],
     ['Last aired', title.lastAirDate],
     ['Original title', title.originalTitle || title.originalName],
-    ['Original language', displayName(title.originalLanguage || 'und', 'language')],
+    [
+      'Original language',
+      title.originalLanguage ? displayName(title.originalLanguage, 'language') : '',
+    ],
     ['Languages', title.spokenLanguages?.map((v) => v.englishName || v.name).join(', ')],
     ['Countries', names(title.productionCountries)],
     ['Studios', names(title.productionCompanies)],

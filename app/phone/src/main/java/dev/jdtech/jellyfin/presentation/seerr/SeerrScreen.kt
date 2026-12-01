@@ -1,6 +1,7 @@
 package dev.jdtech.jellyfin.presentation.seerr
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -81,6 +82,7 @@ import coil3.request.allowHardware
 import coil3.request.crossfade
 import dev.jdtech.jellyfin.R
 import dev.jdtech.jellyfin.core.R as CoreR
+import dev.jdtech.jellyfin.presentation.theme.ProjectorCoral
 import dev.jdtech.jellyfin.presentation.theme.ProjectorInk
 import dev.jdtech.jellyfin.presentation.theme.ProjectorIvory
 import dev.jdtech.jellyfin.presentation.theme.ProjectorLime
@@ -182,32 +184,13 @@ internal fun SeerrScreen(viewModel: SeerrViewModel = hiltViewModel()) {
                                     style = MaterialTheme.typography.headlineLarge,
                                     modifier = Modifier.weight(1f),
                                 )
-                                FilterChip(
-                                    selected = state.feed == SeerrFeed.Requests,
-                                    onClick = {
-                                        search = ""
-                                        viewModel.selectFeed(SeerrFeed.Requests)
-                                        grid.requestScrollToItem(0)
-                                    },
-                                    label = { Text(stringResource(R.string.seerr_requests)) },
-                                )
-                                IconButton(onClick = { viewModel.configure(true) }) {
+                                IconButton(
+                                    onClick = { viewModel.configure(true) },
+                                    modifier = Modifier.size(48.dp),
+                                ) {
                                     Icon(
                                         painterResource(CoreR.drawable.ic_settings),
                                         stringResource(R.string.seerr_connection),
-                                    )
-                                }
-                            }
-                            if (
-                                state.query.isBlank() &&
-                                    state.feed in listOf(SeerrFeed.Movies, SeerrFeed.Shows)
-                            ) {
-                                OutlinedButton(onClick = { filtersOpen = true }) {
-                                    Text(
-                                        stringResource(
-                                            R.string.seerr_filters_active,
-                                            filterCount(state.filters[state.feed].orEmpty()),
-                                        ),
                                     )
                                 }
                             }
@@ -227,39 +210,62 @@ internal fun SeerrScreen(viewModel: SeerrViewModel = hiltViewModel()) {
                                 trailingIcon =
                                     if (search.isNotEmpty())
                                         ({
-                                            TextButton(
+                                            IconButton(
                                                 onClick = {
                                                     search = ""
                                                     viewModel.search("")
                                                     grid.requestScrollToItem(0)
                                                 },
                                             ) {
-                                                Text(stringResource(R.string.seerr_clear))
+                                                Icon(
+                                                    painterResource(CoreR.drawable.ic_x),
+                                                    stringResource(R.string.seerr_clear),
+                                                )
                                             }
                                         })
                                     else null,
-                                shape = RoundedCornerShape(18.dp),
+                                shape = RoundedCornerShape(16.dp),
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                                 keyboardActions = KeyboardActions(onSearch = { submit() }),
                             )
                             Row(
                                 Modifier.horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(9.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                SeerrFeed.entries
-                                    .filter { it != SeerrFeed.Requests }
-                                    .forEach { feed ->
-                                        FilterChip(
-                                            selected = state.feed == feed && state.query.isBlank(),
-                                            onClick = {
-                                                search = ""
-                                                viewModel.selectFeed(feed)
-                                                grid.requestScrollToItem(0)
-                                            },
-                                            label = { Text(stringResource(feed.label())) },
-                                        )
-                                    }
+                                SeerrFeed.entries.forEach { feed ->
+                                    FilterChip(
+                                        selected = state.feed == feed && state.query.isBlank(),
+                                        onClick = {
+                                            search = ""
+                                            viewModel.selectFeed(feed)
+                                            grid.requestScrollToItem(0)
+                                        },
+                                        label = { Text(stringResource(feed.label())) },
+                                    )
+                                }
+                                if (
+                                    state.query.isBlank() &&
+                                        state.feed in listOf(SeerrFeed.Movies, SeerrFeed.Shows)
+                                ) {
+                                    val activeCount =
+                                        filterCount(state.filters[state.feed].orEmpty())
+                                    FilterChip(
+                                        selected = activeCount > 0,
+                                        onClick = { filtersOpen = true },
+                                        label = {
+                                            Text(
+                                                if (activeCount > 0)
+                                                    stringResource(
+                                                        R.string.seerr_filters_active,
+                                                        activeCount,
+                                                    )
+                                                else stringResource(R.string.seerr_filters),
+                                            )
+                                        },
+                                    )
+                                }
                             }
                         }
                     }
@@ -269,28 +275,31 @@ internal fun SeerrScreen(viewModel: SeerrViewModel = hiltViewModel()) {
                             key = { it.id },
                             span = { GridItemSpan(maxLineSpan) },
                         ) { request ->
+                            val approved = request.status in listOf(2, 5)
                             Surface(
                                 onClick = { viewModel.open(request.title) },
                                 shape = RoundedCornerShape(16.dp),
                                 color = MaterialTheme.colorScheme.surfaceContainer,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             ) {
                                 Row(
-                                    Modifier.padding(12.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                    Modifier.fillMaxWidth().padding(12.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     SeerrArt(
                                         request.title.poster,
-                                        Modifier.size(59.dp, 84.dp).clip(RoundedCornerShape(8.dp)),
+                                        Modifier.size(56.dp, 82.dp).clip(RoundedCornerShape(10.dp)),
                                     )
-                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Column(
+                                        Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
                                         Text(
                                             request.title.name,
                                             style = MaterialTheme.typography.titleMedium,
-                                        )
-                                        Text(
-                                            stringResource(request.status.requestLabel()),
-                                            color = MaterialTheme.colorScheme.primary,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
                                         )
                                         if (request.seasons.isNotEmpty()) {
                                             Text(
@@ -298,9 +307,36 @@ internal fun SeerrScreen(viewModel: SeerrViewModel = hiltViewModel()) {
                                                     .map { seasonName(it) }
                                                     .joinToString(", "),
                                                 style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color =
+                                                if (approved) Color(0xFF232D19)
+                                                else Color(0xFF22172F),
+                                        ) {
+                                            Text(
+                                                stringResource(request.status.requestLabel()),
+                                                color =
+                                                    if (approved) ProjectorLime
+                                                    else Color(0xFFF3DBFF),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                modifier =
+                                                    Modifier.padding(
+                                                        horizontal = 8.dp,
+                                                        vertical = 3.dp,
+                                                    ),
                                             )
                                         }
                                     }
+                                    Icon(
+                                        painterResource(CoreR.drawable.ic_arrow_right),
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                 }
                             }
                         }
@@ -308,7 +344,7 @@ internal fun SeerrScreen(viewModel: SeerrViewModel = hiltViewModel()) {
                         items(state.titles, key = SeerrTitle::key) { title ->
                             Column(
                                 modifier =
-                                    Modifier.clip(RoundedCornerShape(16.dp)).clickable(
+                                    Modifier.clip(RoundedCornerShape(14.dp)).clickable(
                                         role = Role.Button,
                                     ) {
                                         viewModel.open(title)
@@ -319,22 +355,43 @@ internal fun SeerrScreen(viewModel: SeerrViewModel = hiltViewModel()) {
                                     title.poster,
                                     Modifier.fillMaxWidth()
                                         .aspectRatio(2f / 3f)
-                                        .clip(RoundedCornerShape(16.dp)),
+                                        .clip(RoundedCornerShape(14.dp)),
                                 ) {
                                     title.status.mediaLabel()?.let { label ->
+                                        val isGood = title.status == 5
+                                        val isBlocked = title.status == 6
                                         Surface(
                                             Modifier.align(Alignment.BottomStart).padding(8.dp),
                                             shape = RoundedCornerShape(8.dp),
-                                            color = ProjectorInk,
+                                            color =
+                                                when {
+                                                    isGood -> Color(0xFF232D19)
+                                                    isBlocked -> Color(0xFF3A1E24)
+                                                    else -> Color(0xFF22172F)
+                                                },
+                                            border =
+                                                BorderStroke(
+                                                    1.dp,
+                                                    when {
+                                                        isGood -> ProjectorLime.copy(alpha = 0.45f)
+                                                        isBlocked -> ProjectorCoral.copy(alpha = 0.45f)
+                                                        else -> Color(0x55D8B9FF)
+                                                    },
+                                                ),
                                         ) {
                                             Text(
                                                 stringResource(label),
-                                                color = ProjectorIvory,
+                                                color =
+                                                    when {
+                                                        isGood -> ProjectorLime
+                                                        isBlocked -> ProjectorCoral
+                                                        else -> Color(0xFFF3DBFF)
+                                                    },
                                                 style = MaterialTheme.typography.labelSmall,
                                                 modifier =
                                                     Modifier.padding(
                                                         horizontal = 8.dp,
-                                                        vertical = 5.dp,
+                                                        vertical = 4.dp,
                                                     ),
                                             )
                                         }
@@ -621,15 +678,27 @@ private fun SeerrDetails(
             )
             Surface(
                 onClick = viewModel::closeTitle,
-                modifier = Modifier.align(Alignment.TopStart).padding(16.dp),
+                modifier = Modifier.align(Alignment.TopStart).padding(16.dp).heightIn(min = 48.dp),
                 shape = RoundedCornerShape(24.dp),
-                color = ProjectorInk,
+                color = ProjectorInk.copy(alpha = 0.76f),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
             ) {
-                Text(
-                    stringResource(R.string.seerr_back),
-                    color = ProjectorIvory,
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
-                )
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        painterResource(CoreR.drawable.ic_arrow_left),
+                        contentDescription = null,
+                        tint = ProjectorIvory,
+                    )
+                    Text(
+                        stringResource(R.string.seerr_back),
+                        color = ProjectorIvory,
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
             }
         }
         Column(

@@ -199,30 +199,29 @@ private fun MovieScreenLayout(
                 )
                 Column(modifier = Modifier.padding(start = paddingStart, end = paddingEnd)) {
                     Spacer(Modifier.height(MaterialTheme.spacings.small))
+                    val runtimeMinutes = movie.runtimeTicks.div(600000000)
+                    val metaParts =
+                        listOfNotNull(
+                            movie.premiereDate?.year?.toString(),
+                            runtimeMinutes
+                                .takeIf { it > 0 }
+                                ?.let { stringResource(CoreR.string.runtime_minutes, it) },
+                            movie.officialRating?.takeIf { it.isNotBlank() },
+                        )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacings.small),
-                        verticalAlignment = Alignment.Bottom,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        movie.premiereDate?.let { premiereDate ->
+                        if (metaParts.isNotEmpty()) {
                             Text(
-                                text = premiereDate.year.toString(),
+                                text = metaParts.joinToString(" · "),
                                 style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        Text(
-                            text =
-                                stringResource(
-                                    CoreR.string.runtime_minutes,
-                                    movie.runtimeTicks.div(600000000),
-                                ),
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        movie.officialRating?.let { officialRating ->
-                            Text(text = officialRating, style = MaterialTheme.typography.bodyMedium)
-                        }
                         movie.communityRating?.let { communityRating ->
-                            Row(verticalAlignment = Alignment.Bottom) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
                                     painter = painterResource(CoreR.drawable.ic_star),
                                     contentDescription = null,
@@ -232,6 +231,7 @@ private fun MovieScreenLayout(
                                 Text(
                                     text = "%.1f".format(communityRating),
                                     style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                         }
