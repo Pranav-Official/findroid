@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import {
   ArrowLeft,
@@ -34,6 +34,7 @@ import {
   isVideo,
   message,
   resumeAt,
+  uiScaleOption,
   type Details,
   type Downloads,
   type Home,
@@ -75,6 +76,13 @@ export function App() {
   const pendingFocus = useRef<{ id?: string; remaining: number }>(undefined);
   const profile = session?.profiles.find((p) => p.id === session.active);
   const preferences = session?.preferences;
+  const uiScale = uiScaleOption(preferences?.ui_scale);
+
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    root.style.setProperty('--ui-scale', String(uiScale.scale));
+    root.dataset.uiScale = String(uiScale.level);
+  }, [uiScale.level, uiScale.scale]);
 
   const notify = useCallback((text: string) => {
     clearTimeout(toastTimer.current);

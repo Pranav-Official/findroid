@@ -53,6 +53,7 @@ export interface Preferences {
   subtitles: SubtitleStyle;
   quality: number;
   skip_intro: boolean;
+  ui_scale: number;
 }
 export interface Session {
   active: string | null;
@@ -114,6 +115,27 @@ export const time = (s: number) => {
     String(whole % 60).padStart(2, '0')
   );
 };
+export interface UiScaleLevel {
+  level: 1 | 2 | 3 | 4 | 5;
+  label: string;
+  description: string;
+  scale: number;
+}
+export const defaultUiScale = 3;
+export const uiScaleLevels: readonly UiScaleLevel[] = [
+  { level: 1, label: 'Compact', description: 'Compact desktop view with denser grids', scale: 0.6 },
+  { level: 2, label: 'Desktop', description: 'Comfortable desktop layout', scale: 0.78 },
+  { level: 3, label: 'Balanced', description: 'Default balance for desktop and couch', scale: 1 },
+  { level: 4, label: 'Large', description: 'Larger text and cards for couch viewing', scale: 1.18 },
+  { level: 5, label: 'TV', description: 'Large 10-foot TV interface', scale: 1.35 },
+];
+export const clampUiScale = (level?: number): UiScaleLevel['level'] => {
+  const rounded = Math.round(level ?? defaultUiScale);
+  if (rounded <= 1) return 1;
+  if (rounded >= 5) return 5;
+  return rounded as UiScaleLevel['level'];
+};
+export const uiScaleOption = (level?: number) => uiScaleLevels[clampUiScale(level) - 1];
 export const qualityOptions = [0, 25, 12, 8, 4, 2, 1];
 export const qualityLabel = (q: number) => (q ? `${q} Mbps` : 'Auto');
 export const subtitleDefaults: SubtitleStyle = {

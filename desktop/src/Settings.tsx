@@ -1,12 +1,16 @@
 import { useState } from 'react';
-import { Check, Monitor, RefreshCw, Trash2 } from 'lucide-react';
+import { Check, Monitor, RefreshCw, RotateCcw, Trash2, Tv } from 'lucide-react';
 import { AddAccount, ChoiceList, RowOrder } from './Theater';
 import {
   call,
+  clampUiScale,
+  defaultUiScale,
   message,
   qualityLabel,
   qualityOptions,
   subtitlePresets,
+  uiScaleLevels,
+  uiScaleOption,
   type Preferences,
   type Profile,
   type Session,
@@ -61,8 +65,11 @@ export function Settings({
     }
   }
   const style = preferences.subtitles;
+  const uiScale = uiScaleOption(preferences.ui_scale);
   const edit = (patch: Partial<SubtitleStyle>) =>
     onPreferences({ ...preferences, subtitles: { ...style, ...patch } });
+  const setUiScale = (level: number) =>
+    onPreferences({ ...preferences, ui_scale: clampUiScale(level) });
   return (
     <section className="page settings">
       <header className="page-header">
@@ -72,7 +79,11 @@ export function Settings({
           Toggle fullscreen
         </button>
       </header>
-      <ChoiceList values={['Accounts', 'Home', 'Playback', 'Subtitles']} active={tab} onChange={setTab} />
+      <ChoiceList
+        values={['Accounts', 'Interface', 'Home', 'Playback', 'Subtitles']}
+        active={tab}
+        onChange={setTab}
+      />
       {tab === 'Accounts' && (
         <div className="settings-content">
           <div className="settings-heading">
@@ -147,6 +158,74 @@ export function Settings({
               {scanning ? 'Starting scan…' : 'Scan library'}
             </button>
           )}
+        </div>
+      )}
+      {tab === 'Interface' && (
+        <div className="settings-content">
+          <div className="settings-heading">
+            <div>
+              <h2>UI scale</h2>
+              <p className="settings-note">
+                Scale the interface between a compact desktop layout and a large TV view.
+              </p>
+            </div>
+            <button
+              className="pill secondary"
+              disabled={uiScale.level === defaultUiScale}
+              onClick={() => setUiScale(defaultUiScale)}
+            >
+              <RotateCcw />
+              Reset
+            </button>
+          </div>
+          <div className="scale-panel">
+            <div className="scale-summary">
+              <div className="scale-current">
+                <strong>{uiScale.label}</strong>
+                <span>{uiScale.description}</span>
+              </div>
+              <span className="scale-badge">
+                Level {uiScale.level} of {uiScaleLevels.length}
+              </span>
+            </div>
+            <div className="scale-slider-group">
+              <div className="scale-ends" aria-hidden="true">
+                <span className="scale-end">
+                  <Monitor />
+                  Desktop
+                </span>
+                <span className="scale-end">
+                  TV
+                  <Tv />
+                </span>
+              </div>
+              <input
+                className="scale-range"
+                type="range"
+                min={1}
+                max={uiScaleLevels.length}
+                step={1}
+                value={uiScale.level}
+                aria-label="UI scale"
+                aria-valuetext={`${uiScale.label} (level ${uiScale.level} of ${uiScaleLevels.length})`}
+                onChange={(e) => setUiScale(Number(e.target.value))}
+              />
+            </div>
+            <div className="scale-stops" data-focus-row>
+              {uiScaleLevels.map((option) => (
+                <button
+                  key={option.level}
+                  type="button"
+                  className="scale-stop"
+                  aria-pressed={option.level === uiScale.level}
+                  onClick={() => setUiScale(option.level)}
+                >
+                  <span className="scale-pip" aria-hidden="true" />
+                  <span>{option.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
       )}
       {tab === 'Home' && (

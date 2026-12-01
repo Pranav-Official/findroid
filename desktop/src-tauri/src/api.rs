@@ -326,6 +326,7 @@ pub async fn remove_profile(app: State<'_, App>, id: String) -> Result<Value> {
 
 #[tauri::command]
 pub fn save_preferences(app: State<'_, App>, preferences: Preferences) -> Result<()> {
+    let preferences = preferences.normalized();
     let p = app.profile()?;
     app.edit_profile(&p.id, |p| {
         p.preferences = preferences;

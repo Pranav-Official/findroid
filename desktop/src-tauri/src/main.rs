@@ -51,11 +51,14 @@ fn main() {
                     let _ = fs::remove_file(path);
                 }
             }
-            let config = match fs::read(root.join("profiles.json")) {
+            let mut config = match fs::read(root.join("profiles.json")) {
                 Ok(bytes) => serde_json::from_slice::<Config>(&bytes)?,
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => Config::default(),
                 Err(e) => return Err(e.into()),
             };
+            for profile in &mut config.profiles {
+                profile.preferences = profile.preferences.clone().normalized();
+            }
             let device_path = root.join("device");
             let device = match fs::read_to_string(&device_path) {
                 Ok(id) => id,

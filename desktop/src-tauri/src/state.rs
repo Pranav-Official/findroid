@@ -61,6 +61,10 @@ pub struct Profile {
     pub downloads: Vec<Download>,
 }
 
+pub const MIN_UI_SCALE: u8 = 1;
+pub const DEFAULT_UI_SCALE: u8 = 3;
+pub const MAX_UI_SCALE: u8 = 5;
+
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Preferences {
@@ -69,6 +73,14 @@ pub struct Preferences {
     pub subtitles: Subtitles,
     pub quality: u32,
     pub skip_intro: bool,
+    pub ui_scale: u8,
+}
+
+impl Preferences {
+    pub fn normalized(mut self) -> Self {
+        self.ui_scale = self.ui_scale.clamp(MIN_UI_SCALE, MAX_UI_SCALE);
+        self
+    }
 }
 
 impl Default for Preferences {
@@ -82,6 +94,7 @@ impl Default for Preferences {
             subtitles: Subtitles::default(),
             quality: 0,
             skip_intro: false,
+            ui_scale: DEFAULT_UI_SCALE,
         }
     }
 }
@@ -307,5 +320,35 @@ mod tests {
         assert!(media_path(base, "https://other.example/jellyfin/videos/123").is_none());
         assert!(media_path(base, "https://media.example/videos/123").is_none());
         assert!(server_path(base, "../videos/123").is_err());
+    }
+
+    #[test]
+    fn ui_scale_defaults_and_clamps_to_five_levels() {
+        let legacy: Preferences = serde_json::from_str(r#"{"quality":8}"#).unwrap();
+        assert_eq!(legacy.ui_scale, DEFAULT_UI_SCALE);
+
+        let too_low = Preferences {
+            ui_scale: 0,
+            ..Preferences::default()
+        }
+        .normalized();
+        assert_eq!(too_low.ui_scale, MIN_UI_SCALE);
+
+        let too_high = Preferences {
+            ui_scale: 99,
+            ..Preferences::default()
+        }
+        .normalized();
+        assert_eq!(too_high.ui_scale, MAX_UI_SCALE);
+
+        for level in MIN_UI_SCALE..=MAX_UI_SCALE {
+            let encoded = serde_json::to_string(&Preferences {
+                ui_scale: level,
+                ..Preferences::default()
+            })
+            .unwrap();
+            let decoded: Preferences = serde_json::from_str(&encoded).unwrap();
+            assert_eq!(decoded.normalized().ui_scale, level);
+        }
     }
 }
