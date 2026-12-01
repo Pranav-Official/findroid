@@ -10,7 +10,7 @@ use std::{
     collections::HashMap,
     fs,
     sync::{Arc, Mutex},
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tauri::Manager;
 use uuid::Uuid;
@@ -72,6 +72,7 @@ fn main() {
             let listener = std::net::TcpListener::bind(("127.0.0.1", 0))?;
             listener.set_nonblocking(true)?;
             let key = Uuid::new_v4().simple().to_string();
+            let restore_fullscreen = config.fullscreen;
             let app = App {
                 seerr_reads: Arc::default(),
                 client: reqwest::Client::builder()
@@ -83,6 +84,10 @@ fn main() {
                 device,
                 proxy: format!("http://{}/{key}", listener.local_addr()?),
                 config: Arc::new(Mutex::new(config)),
+                fullscreen_guard: Arc::new(Mutex::new(
+                    Instant::now()
+                        + Duration::from_millis(if restore_fullscreen { 2000 } else { 800 }),
+                )),
                 quick: Arc::new(Mutex::new(HashMap::new())),
                 transfers: Arc::new(Mutex::new(HashMap::new())),
             };
@@ -95,10 +100,37 @@ fn main() {
                 }
             });
             tauri.manage(app);
+            if restore_fullscreen {
+                if let Some(window) = tauri.get_webview_window("main") {
+                    let _ = window.set_fullscreen(true);
+                }
+            }
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            if matches!(
+                event,
+                tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Resized(_)
+            ) {
+                let app = window.state::<App>();
+                let guard = *app.fullscreen_guard.lock().unwrap();
+                if Instant::now() < guard {
+                    return;
+                }
+                if let Ok(fullscreen) = window.is_fullscreen() {
+                    let changed = app.config.lock().unwrap().fullscreen != fullscreen;
+                    if changed {
+                        let _ = app.edit(|c| {
+                            c.fullscreen = fullscreen;
+                            Ok(())
+                        });
+                    }
+                }
+            }
         })
         .invoke_handler(tauri::generate_handler![
             api::session,
+            api::set_fullscreen,
             api::sign_in,
             api::start_quick_connect,
             api::poll_quick_connect,

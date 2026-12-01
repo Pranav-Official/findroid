@@ -9,6 +9,8 @@ import {
   Download,
   Heart,
   Keyboard as KeyboardIcon,
+  Maximize,
+  Minimize,
   Play,
   Search,
   Settings as SettingsIcon,
@@ -67,6 +69,7 @@ export function App() {
   const [refresh, setRefresh] = useState(0);
   const [homeStatus, setHomeStatus] = useState({ busy: true, error: '' });
   const [playing, setPlaying] = useState<Playing>();
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [toast, setToast] = useState('');
   const [launchError, setLaunchError] = useState('');
   const history = useRef<{ route: Route; focus?: string; scroll: number }[]>([]);
@@ -142,10 +145,28 @@ export function App() {
     void call<Session>('session')
       .then((s) => {
         setSession(s);
+        if (typeof s.fullscreen === 'boolean') setIsFullscreen(s.fullscreen);
         requestFocus(s.active ? undefined : 'server-address');
       })
       .catch((e) => setLaunchError(message(e)));
     return () => clearTimeout(toastTimer.current);
+  }, []);
+  useEffect(() => {
+    let live = true;
+    const sync = () => {
+      void getCurrentWindow()
+        .isFullscreen()
+        .then((value) => {
+          if (live) setIsFullscreen(value);
+        })
+        .catch(() => {});
+    };
+    sync();
+    window.addEventListener('resize', sync);
+    return () => {
+      live = false;
+      window.removeEventListener('resize', sync);
+    };
   }, []);
   useEffect(() => {
     if (!session?.active) return;
@@ -167,8 +188,9 @@ export function App() {
 
   async function fullscreen() {
     try {
-      const window = getCurrentWindow();
-      await window.setFullscreen(!(await window.isFullscreen()));
+      const current = await getCurrentWindow().isFullscreen();
+      const next = await call<boolean>('set_fullscreen', { fullscreen: !current });
+      setIsFullscreen(next);
     } catch (e) {
       notify(message(e));
     }
@@ -289,6 +311,16 @@ export function App() {
               <span className="avatar">{profile.user.charAt(0).toUpperCase() || 'F'}</span>
               <SettingsIcon />
             </button>
+            <button
+              className="icon-button"
+              data-focus-id="nav-fullscreen"
+              aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+              aria-pressed={isFullscreen}
+              title={isFullscreen ? 'Exit fullscreen (F11)' : 'Enter fullscreen (F11)'}
+              onClick={() => void fullscreen()}
+            >
+              {isFullscreen ? <Minimize /> : <Maximize />}
+            </button>
           </div>
         </header>
         <main className="content" ref={content}>
@@ -362,7 +394,6 @@ export function App() {
                 onPreferences={(p) => void savePreferences(p)}
                 onSession={updateSession}
                 add={() => go({ view: 'login' })}
-                fullscreen={() => void fullscreen()}
                 notify={notify}
               />
             )}

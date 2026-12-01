@@ -4,6 +4,7 @@ use serde_json::Value;
 use std::{
     path::PathBuf,
     sync::{Arc, Mutex},
+    time::Instant,
 };
 use tokio::sync::watch;
 
@@ -17,6 +18,7 @@ pub struct App {
     pub device: String,
     pub proxy: String,
     pub config: Arc<Mutex<Config>>,
+    pub fullscreen_guard: Arc<Mutex<Instant>>,
     pub quick: Arc<Mutex<std::collections::HashMap<String, QuickConnect>>>,
     pub transfers: Arc<Mutex<std::collections::HashMap<String, Transfer>>>,
 }
@@ -40,6 +42,7 @@ pub struct Transfer {
 pub struct Config {
     pub profiles: Vec<Profile>,
     pub active: Option<String>,
+    pub fullscreen: bool,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -350,5 +353,19 @@ mod tests {
             let decoded: Preferences = serde_json::from_str(&encoded).unwrap();
             assert_eq!(decoded.normalized().ui_scale, level);
         }
+    }
+
+    #[test]
+    fn fullscreen_defaults_to_false_and_round_trips() {
+        let legacy: Config = serde_json::from_str(r#"{"profiles":[],"active":null}"#).unwrap();
+        assert!(!legacy.fullscreen);
+
+        let saved = serde_json::to_string(&Config {
+            fullscreen: true,
+            ..Config::default()
+        })
+        .unwrap();
+        let restored: Config = serde_json::from_str(&saved).unwrap();
+        assert!(restored.fullscreen);
     }
 }

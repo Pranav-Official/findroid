@@ -108,7 +108,30 @@ pub fn session(app: State<'_, App>) -> Value {
         "id":p.id,"server":p.server,"server_name":p.server_name,"user":p.user,"admin":p.admin
     })).collect();
     let active = c.profiles.iter().find(|p| Some(&p.id) == c.active.as_ref());
-    json!({ "active":c.active, "profiles":profiles, "preferences":active.map(|p| &p.preferences) })
+    json!({
+        "active": c.active,
+        "profiles": profiles,
+        "preferences": active.map(|p| &p.preferences),
+        "fullscreen": c.fullscreen,
+    })
+}
+
+#[tauri::command]
+pub fn set_fullscreen(
+    app: State<'_, App>,
+    window: tauri::WebviewWindow,
+    fullscreen: bool,
+) -> Result<bool> {
+    *app.fullscreen_guard.lock().unwrap() =
+        std::time::Instant::now() + std::time::Duration::from_millis(800);
+    window
+        .set_fullscreen(fullscreen)
+        .map_err(|_| "Could not change fullscreen mode.".to_string())?;
+    app.edit(|c| {
+        c.fullscreen = fullscreen;
+        Ok(())
+    })?;
+    Ok(fullscreen)
 }
 
 #[tauri::command]

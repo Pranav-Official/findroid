@@ -60,6 +60,7 @@ export interface Session {
   active: string | null;
   profiles: Profile[];
   preferences: Preferences | null;
+  fullscreen?: boolean;
 }
 export interface Home {
   libraries: Item[];

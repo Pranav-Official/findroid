@@ -42,7 +42,6 @@ export function Settings({
   onPreferences,
   onSession,
   add,
-  fullscreen,
   notify,
 }: {
   profile: Profile;
@@ -51,7 +50,6 @@ export function Settings({
   onPreferences: (p: Preferences) => void;
   onSession: (s: Session) => void;
   add: () => void;
-  fullscreen: () => void;
   notify: (text: string) => void;
 }) {
   const [tab, setTab] = useState('Accounts');
@@ -74,10 +72,6 @@ export function Settings({
     <section className="page settings">
       <header className="page-header">
         <h1>Settings</h1>
-        <button className="pill secondary" onClick={fullscreen}>
-          <Monitor />
-          Toggle fullscreen
-        </button>
       </header>
       <ChoiceList
         values={['Accounts', 'Interface', 'Home', 'Playback', 'Subtitles']}
