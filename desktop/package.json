@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "build:appimage": "bash scripts/build-appimage.sh",
     "tauri": "tauri"
   },
   "dependencies": {
