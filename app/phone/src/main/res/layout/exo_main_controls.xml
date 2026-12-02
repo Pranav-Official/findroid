@@ -20,6 +20,12 @@
         android:background="@drawable/studio_player_bottom"
         android:importantForAccessibility="no" />
 
+    <FrameLayout
+        android:id="@+id/player_controls_content"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clipToPadding="false">
+
     <androidx.constraintlayout.widget.ConstraintLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -201,65 +207,6 @@
     </androidx.constraintlayout.widget.ConstraintLayout>
 
     <LinearLayout
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="center"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
-
-        <ImageButton
-            android:id="@+id/exo_prev"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginEnd="32dp"
-            android:background="@drawable/transparent_circle_background"
-            android:padding="16dp"
-            android:src="@drawable/ic_skip_back"
-            android:contentDescription="@string/player_controls_skip_back" />
-
-        <ImageButton
-            android:id="@+id/exo_rew"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginEnd="32dp"
-            android:background="@drawable/transparent_circle_background"
-            android:padding="16dp"
-            android:src="@drawable/ic_rewind"
-            android:contentDescription="@string/player_controls_rewind" />
-
-        <ImageButton
-            android:id="@+id/exo_play_pause"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:background="@drawable/circle_background"
-            android:backgroundTint="@color/studio_player_lime"
-            android:padding="16dp"
-            android:src="@drawable/ic_play"
-            app:tint="@color/studio_player_ink"
-            android:contentDescription="@string/player_controls_play_pause" />
-
-        <ImageButton
-            android:id="@+id/exo_ffwd"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="32dp"
-            android:background="@drawable/transparent_circle_background"
-            android:padding="16dp"
-            android:src="@drawable/ic_fast_forward"
-            android:contentDescription="@string/player_controls_fast_forward" />
-
-        <ImageButton
-            android:id="@+id/exo_next"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="32dp"
-            android:background="@drawable/transparent_circle_background"
-            android:padding="16dp"
-            android:src="@drawable/ic_skip_forward"
-            android:contentDescription="@string/player_controls_skip_forward" />
-    </LinearLayout>
-
-    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom"
@@ -363,6 +310,67 @@
             app:played_color="@color/studio_player_lime"
             app:scrubber_color="@color/studio_player_lime" />
 
+    </LinearLayout>
+
+    </FrameLayout>
+
+    <LinearLayout
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <ImageButton
+            android:id="@+id/exo_prev"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="32dp"
+            android:background="@drawable/transparent_circle_background"
+            android:padding="16dp"
+            android:src="@drawable/ic_skip_back"
+            android:contentDescription="@string/player_controls_skip_back" />
+
+        <ImageButton
+            android:id="@+id/exo_rew"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="32dp"
+            android:background="@drawable/transparent_circle_background"
+            android:padding="16dp"
+            android:src="@drawable/ic_rewind"
+            android:contentDescription="@string/player_controls_rewind" />
+
+        <ImageButton
+            android:id="@+id/exo_play_pause"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/circle_background"
+            android:backgroundTint="@color/studio_player_lime"
+            android:padding="16dp"
+            android:src="@drawable/ic_play"
+            app:tint="@color/studio_player_ink"
+            android:contentDescription="@string/player_controls_play_pause" />
+
+        <ImageButton
+            android:id="@+id/exo_ffwd"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="32dp"
+            android:background="@drawable/transparent_circle_background"
+            android:padding="16dp"
+            android:src="@drawable/ic_fast_forward"
+            android:contentDescription="@string/player_controls_fast_forward" />
+
+        <ImageButton
+            android:id="@+id/exo_next"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="32dp"
+            android:background="@drawable/transparent_circle_background"
+            android:padding="16dp"
+            android:src="@drawable/ic_skip_forward"
+            android:contentDescription="@string/player_controls_skip_forward" />
     </LinearLayout>
 
 </FrameLayout>

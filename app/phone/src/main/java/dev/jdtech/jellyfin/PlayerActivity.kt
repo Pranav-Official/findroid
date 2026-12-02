@@ -173,12 +173,13 @@ class PlayerActivity : BasePlayerActivity() {
             },
         )
 
-        val playerControls = binding.playerView.findViewById<View>(R.id.player_controls)
+        val playerControlsContent =
+            binding.playerView.findViewById<View>(R.id.player_controls_content)
         val lockedControls = binding.playerView.findViewById<View>(R.id.locked_player_view)
 
         isControlsLocked = false
 
-        configureInsets(playerControls)
+        configureInsets(playerControlsContent)
         configureInsets(lockedControls)
 
         if (appPreferences.getValue(appPreferences.playerGestures)) {
@@ -202,6 +203,8 @@ class PlayerActivity : BasePlayerActivity() {
         val qualityButton = binding.playerView.findViewById<ImageButton>(R.id.btn_quality)
         val speedButton = binding.playerView.findViewById<ImageButton>(R.id.btn_speed)
         skipSegmentButton = binding.playerView.findViewById(R.id.btn_skip_segment)
+        configureCutoutMargins(skipSegmentButton)
+        configureCutoutMargins(binding.upNextCard)
         val connectButton = binding.playerView.findViewById<ImageButton>(R.id.btn_connect)
         val pipButton = binding.playerView.findViewById<ImageButton>(R.id.btn_pip)
         val lockButton = binding.playerView.findViewById<ImageButton>(R.id.btn_lockview)

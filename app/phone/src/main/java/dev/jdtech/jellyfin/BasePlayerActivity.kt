@@ -2,11 +2,14 @@ package dev.jdtech.jellyfin
 
 import android.os.Bundle
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.view.updateLayoutParams
 import androidx.core.view.updatePadding
 import androidx.media3.session.MediaSession
 import dev.jdtech.jellyfin.player.local.presentation.PlayerViewModel
@@ -68,20 +71,47 @@ abstract class BasePlayerActivity : AppCompatActivity() {
             hide(WindowInsetsCompat.Type.systemBars())
         }
 
-        window.attributes.layoutInDisplayCutoutMode =
-            WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        window.attributes =
+            window.attributes.apply {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
     }
 
     protected fun configureInsets(playerControls: View) {
-        playerControls.setOnApplyWindowInsetsListener { _, windowInsets ->
-            val cutout = windowInsets.displayCutout
-            playerControls.updatePadding(
-                left = cutout?.safeInsetLeft ?: 0,
-                top = cutout?.safeInsetTop ?: 0,
-                right = cutout?.safeInsetRight ?: 0,
-                bottom = cutout?.safeInsetBottom ?: 0,
+        val baseLeft = playerControls.paddingLeft
+        val baseTop = playerControls.paddingTop
+        val baseRight = playerControls.paddingRight
+        val baseBottom = playerControls.paddingBottom
+        ViewCompat.setOnApplyWindowInsetsListener(playerControls) { view, windowInsets ->
+            val cutout = windowInsets.getInsets(WindowInsetsCompat.Type.displayCutout())
+            view.updatePadding(
+                left = baseLeft + cutout.left,
+                top = baseTop + cutout.top,
+                right = baseRight + cutout.right,
+                bottom = baseBottom + cutout.bottom,
             )
-            return@setOnApplyWindowInsetsListener windowInsets
+            windowInsets
         }
+        ViewCompat.requestApplyInsets(playerControls)
+    }
+
+    protected fun configureCutoutMargins(overlayView: View) {
+        val lp = overlayView.layoutParams as? ViewGroup.MarginLayoutParams ?: return
+        val baseLeft = lp.leftMargin
+        val baseTop = lp.topMargin
+        val baseRight = lp.rightMargin
+        val baseBottom = lp.bottomMargin
+        ViewCompat.setOnApplyWindowInsetsListener(overlayView) { view, windowInsets ->
+            val cutout = windowInsets.getInsets(WindowInsetsCompat.Type.displayCutout())
+            view.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+                leftMargin = baseLeft + cutout.left
+                topMargin = baseTop + cutout.top
+                rightMargin = baseRight + cutout.right
+                bottomMargin = baseBottom + cutout.bottom
+            }
+            windowInsets
+        }
+        ViewCompat.requestApplyInsets(overlayView)
     }
 }
