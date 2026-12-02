@@ -394,6 +394,7 @@ function PersonDetails({
 }
 export function SeerrMetadata({ title, open }: { title: Title; open: (title: Title) => void }) {
   const [person, setPerson] = useState<Person>();
+  const [crewOpen, setCrewOpen] = useState(false);
   const [season, setSeason] = useState<number>();
   const [country, setCountry] = useState(() =>
     title.watchProviders?.some((v) => v.iso_3166_1 === 'IN')
@@ -486,10 +487,18 @@ export function SeerrMetadata({ title, open }: { title: Title; open: (title: Tit
           />
         )}
         {crew.length > 0 && (
-          <details className="seerr-expand">
-            <summary tabIndex={0}>Full crew · {crew.length} credits</summary>
-            {crewList(crew)}
-          </details>
+          <div className="seerr-expand">
+            <button
+              type="button"
+              className="seerr-expand-trigger"
+              aria-expanded={crewOpen}
+              onClick={() => setCrewOpen((v) => !v)}
+            >
+              <span aria-hidden="true">{crewOpen ? '▼' : '▶'}</span>
+              Full crew · {crew.length} credits
+            </button>
+            {crewOpen && crewList(crew)}
+          </div>
         )}
         {!!title.keywords?.length && (
           <section>

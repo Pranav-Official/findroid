@@ -271,42 +271,60 @@ export function useRemote() {
         : candidates;
       const headerCandidates = header ? candidates.filter((el) => header.contains(el)) : [];
 
-      let target: HTMLElement | undefined;
+      const skipped = new Set<HTMLElement>();
+      const pickNext = (): HTMLElement | undefined => {
+        const availableNonHeader = nonHeaderCandidates.filter((el) => !skipped.has(el));
+        const availableHeader = headerCandidates.filter((el) => !skipped.has(el));
+        let candidate: HTMLElement | undefined;
 
-      if (!inHeader) {
-        // Stay inside a nested scrollable list (e.g. quality dropdown / modal list) until its edge is reached
-        const scroller = dy !== 0 ? closestVerticalScroller(current) : null;
-        if (scroller && !scroller.classList.contains('content')) {
-          const insideScroller = nonHeaderCandidates.filter((el) => scroller.contains(el));
-          target = pickBestCandidate(current, origin, insideScroller, dx, dy, row);
-        }
+        if (!inHeader) {
+          // Stay inside a nested scrollable list (e.g. quality dropdown / modal list) until its edge is reached
+          const scroller = dy !== 0 ? closestVerticalScroller(current) : null;
+          if (scroller && !scroller.classList.contains('content')) {
+            const insideScroller = availableNonHeader.filter((el) => scroller.contains(el));
+            candidate = pickBestCandidate(current, origin, insideScroller, dx, dy, row);
+          }
 
-        // Always exhaust non-header page/list candidates BEFORE ever jumping up to the fixed top nav bar
-        if (!target) {
-          target = pickBestCandidate(current, origin, nonHeaderCandidates, dx, dy, row);
-        }
+          // Always exhaust non-header page/list candidates BEFORE ever jumping up to the fixed top nav bar
+          if (!candidate) {
+            candidate = pickBestCandidate(current, origin, availableNonHeader, dx, dy, row);
+          }
 
-        // Only jump to the top nav bar when pressing Up and nothing remains above in the page/list
-        if (!target && dy < 0 && headerCandidates.length > 0) {
-          target = pickBestCandidate(current, origin, headerCandidates, dx, dy, null);
+          // Only jump to the top nav bar when pressing Up and nothing remains above in the page/list
+          if (!candidate && dy < 0 && availableHeader.length > 0) {
+            candidate = pickBestCandidate(current, origin, availableHeader, dx, dy, null);
+          }
+        } else {
+          if (dx !== 0) {
+            candidate = pickBestCandidate(current, origin, availableHeader, dx, dy, row);
+          } else if (dy > 0) {
+            // Pressing Down from the fixed header should land on visible content below the header
+            const headerBottom = header ? header.getBoundingClientRect().bottom : 0;
+            const belowHeader = availableNonHeader.filter(
+              (el) => bounds(el).bottom > headerBottom + 4,
+            );
+            candidate =
+              pickBestCandidate(current, origin, belowHeader, dx, dy, null) ??
+              pickBestCandidate(current, origin, availableNonHeader, dx, dy, null);
+          }
         }
-      } else {
-        if (dx !== 0) {
-          target = pickBestCandidate(current, origin, headerCandidates, dx, dy, row);
-        } else if (dy > 0) {
-          // Pressing Down from the fixed header should land on visible content below the header
-          const headerBottom = header ? header.getBoundingClientRect().bottom : 0;
-          const belowHeader = nonHeaderCandidates.filter(
-            (el) => bounds(el).bottom > headerBottom + 4,
-          );
-          target =
-            pickBestCandidate(current, origin, belowHeader, dx, dy, null) ??
-            pickBestCandidate(current, origin, nonHeaderCandidates, dx, dy, null);
-        }
-      }
+        return candidate;
+      };
 
       event.preventDefault();
-      if (!target) {
+      let focused: HTMLElement | undefined;
+      for (let attempt = 0; attempt < 8; attempt++) {
+        const candidate = pickNext();
+        if (!candidate) break;
+        candidate.focus({ preventScroll: true });
+        if (document.activeElement === candidate) {
+          focused = candidate;
+          break;
+        }
+        skipped.add(candidate);
+      }
+
+      if (!focused) {
         // If no focusable element exists further down/up, gently scroll the main page so non-focusable details remain readable
         if (dy !== 0 && !inHeader) {
           const scroller = closestVerticalScroller(current);
@@ -320,8 +338,7 @@ export function useRemote() {
         }
         return;
       }
-      target.focus({ preventScroll: true });
-      easeScrollIntoView(target);
+      easeScrollIntoView(focused);
     }
     window.addEventListener('keydown', navigate);
     window.addEventListener('pointermove', clearRemoteMode, { passive: true });

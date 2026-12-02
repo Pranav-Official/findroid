@@ -1853,10 +1853,24 @@ select {
   margin-bottom: 2.5rem;
   border-block: 1px solid var(--line);
 }
-.seerr-expand summary {
+.seerr-expand summary,
+.seerr-expand-trigger {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
   padding: 0.85rem 0.25rem;
+  background: transparent;
+  border: 0;
+  color: var(--ivory);
+  text-align: left;
   cursor: pointer;
   font-weight: 700;
+  font-size: 0.95rem;
+  border-radius: 0.45rem;
+}
+.seerr-expand-trigger:hover {
+  color: var(--lime);
 }
 .seerr-expand .seerr-crew {
   padding: 0.5rem 0 1.5rem;
