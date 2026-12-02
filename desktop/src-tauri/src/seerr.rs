@@ -46,6 +46,23 @@ impl Connection {
     fn summary(&self) -> Value {
         json!({"address":self.address,"name":self.name,"partial":self.partial,"specials":self.specials,"followJellyfin":self.follow_jellyfin,"port":self.port})
     }
+
+    pub(crate) fn pairing_payload(&self) -> Value {
+        json!({
+            "url": self.address,
+            "n": self.name,
+            "id": self.user_id,
+            "p": self.partial,
+            "sp": self.specials,
+            "fj": self.follow_jellyfin,
+            "pt": self.port,
+            "c": self.cookies,
+        })
+    }
+
+    pub(crate) fn pairing_label(&self) -> (&str, &str) {
+        (self.name.as_str(), self.address.as_str())
+    }
 }
 
 fn absorb(response: &Response, cookies: &mut BTreeMap<String, String>) {

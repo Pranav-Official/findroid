@@ -73,6 +73,16 @@ constructor(
                     load()
                 }
         }
+        viewModelScope.launch {
+            client.changes.collect { changedProfile ->
+                if (changedProfile == profile) {
+                    job?.cancel()
+                    detailHistory.clear()
+                    _state.value = SeerrState(ready = true, connection = client.saved(changedProfile))
+                    load()
+                }
+            }
+        }
     }
 
     fun configure(open: Boolean) {

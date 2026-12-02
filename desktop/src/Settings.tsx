@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Check, Gamepad2, Monitor, RefreshCw, RotateCcw, Trash2, Tv } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Check, Copy, Gamepad2, Monitor, QrCode, RefreshCw, RotateCcw, ShieldCheck, Smartphone, Trash2, Tv } from 'lucide-react';
 import { AddAccount, ChoiceList, RowOrder } from './Theater';
 import { GamepadBar, GamepadGlyph, type ControlHint } from './GamepadBar';
 import { useGamepadAction } from './gamepad';
@@ -16,6 +16,7 @@ import {
   type ControllerPromptPreference,
   type ControllerStyle,
   type GamepadStatus,
+  type PairingQr,
   type Preferences,
   type Profile,
   type Session,
@@ -81,6 +82,48 @@ export function Settings({
   const [tab, setTab] = useState<(typeof settingsTabs)[number]>('Accounts');
   const [remove, setRemove] = useState<Profile | null>(null);
   const [scanning, setScanning] = useState(false);
+  const [pairing, setPairing] = useState<PairingQr | null>(null);
+  const [pairingBusy, setPairingBusy] = useState(false);
+  const [pairSeconds, setPairSeconds] = useState(0);
+  const [pairCopied, setPairCopied] = useState(false);
+
+  useEffect(() => {
+    if (!pairing) return;
+    setPairSeconds(120);
+    setPairCopied(false);
+    const interval = window.setInterval(() => {
+      setPairSeconds((prev) => {
+        if (prev <= 1) {
+          setPairing(null);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setPairing(null);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [pairing]);
+
+  async function openPairingQr() {
+    setPairingBusy(true);
+    try {
+      const qr = await call<PairingQr>('create_pairing_qr');
+      setPairing(qr);
+    } catch (e) {
+      notify(message(e));
+    } finally {
+      setPairingBusy(false);
+    }
+  }
 
   useGamepadAction((event) => {
     if (event.action !== 'prev_tab' && event.action !== 'next_tab') return false;
@@ -184,6 +227,28 @@ export function Settings({
               </button>
             </div>
           )}
+          <div className="pair-promo-card">
+            <div className="pair-promo-copy">
+              <div className="pair-promo-icon">
+                <Smartphone />
+              </div>
+              <div>
+                <h3>Pair Android phone</h3>
+                <p className="settings-note">
+                  Scan a QR code from Findroid on Android to sync your active Jellyfin profile and Seerr connection in one step.
+                </p>
+              </div>
+            </div>
+            <button
+              className="pill primary"
+              data-focus-id="settings-pair-qr"
+              disabled={pairingBusy}
+              onClick={() => void openPairingQr()}
+            >
+              <QrCode />
+              {pairingBusy ? 'Generating…' : 'Show pairing QR'}
+            </button>
+          </div>
           {profile.admin && (
             <div className="settings-footer-action">
               <button
@@ -530,6 +595,109 @@ export function Settings({
               </label>
             ))}
           </div>
+        </div>
+      )}
+      {pairing && (
+        <div
+          className="pair-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Pair Android phone"
+          data-focus-scope="active"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setPairing(null);
+          }}
+        >
+          <section className="pair-sheet">
+            <header className="pair-sheet-head">
+              <div>
+                <h2>
+                  <QrCode />
+                  Pair Android phone
+                </h2>
+                <p className="settings-note">
+                  Scan with Findroid on Android to transfer your active profile automatically.
+                </p>
+              </div>
+              <div className="pair-sheet-head-actions">
+                <span className="pair-timer">
+                  Auto-hides in {Math.floor(pairSeconds / 60)}:{String(pairSeconds % 60).padStart(2, '0')}
+                </span>
+                <button className="quiet" data-initial onClick={() => setPairing(null)}>
+                  Done
+                </button>
+              </div>
+            </header>
+            <div className="pair-sheet-body">
+              <div className="pair-qr-stage">
+                <div className="pair-qr-frame">
+                  <img
+                    src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(pairing.svg)}`}
+                    alt="Findroid mobile pairing QR code"
+                  />
+                </div>
+                <span className="pair-security-note">
+                  <ShieldCheck />
+                  Contains active login tokens — scan only on your own device
+                </span>
+              </div>
+              <div className="pair-details">
+                <div className="pair-sync-group">
+                  <span className="pair-sync-label">Included in this code</span>
+                  <div className="pair-sync-item is-ready">
+                    <Check />
+                    <div>
+                      <strong>Jellyfin · {pairing.user_name}</strong>
+                      <small>
+                        {pairing.server_name} · {pairing.server_url}
+                      </small>
+                    </div>
+                  </div>
+                  <div className={'pair-sync-item' + (pairing.has_seerr ? ' is-ready' : ' is-muted')}>
+                    <Check />
+                    <div>
+                      <strong>
+                        {pairing.has_seerr
+                          ? `Seerr · ${pairing.seerr_user || 'Connected'}`
+                          : 'Seerr · Not connected'}
+                      </strong>
+                      <small>
+                        {pairing.has_seerr
+                          ? pairing.seerr_url
+                          : 'Connect Seerr in Discover if you want it synced too.'}
+                      </small>
+                    </div>
+                  </div>
+                </div>
+                <ol className="pair-steps">
+                  <li>Open <strong>Findroid</strong> on your Android phone.</li>
+                  <li>Tap <strong>Pair with QR</strong> in Setup or Settings.</li>
+                  <li>Point your camera at the code to sync instantly.</li>
+                </ol>
+                <div className="pair-actions" data-focus-row>
+                  <button
+                    className="pill secondary"
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(pairing.code);
+                        setPairCopied(true);
+                        window.setTimeout(() => setPairCopied(false), 2500);
+                      } catch {
+                        notify('Could not copy pairing code.');
+                      }
+                    }}
+                  >
+                    {pairCopied ? <Check /> : <Copy />}
+                    {pairCopied ? 'Copied code' : 'Copy pairing code'}
+                  </button>
+                  <button className="pill secondary" onClick={() => setPairSeconds(120)}>
+                    <RefreshCw />
+                    Keep open
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
         </div>
       )}
     </section>

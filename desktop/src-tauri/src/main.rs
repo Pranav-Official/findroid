@@ -4,6 +4,7 @@ mod api;
 mod connect;
 mod gamepad;
 mod media;
+mod pairing;
 mod seerr;
 mod state;
 
@@ -220,6 +221,7 @@ fn main() {
             connect::connect_handoff,
             connect::connect_playstate,
             connect::connect_command,
+            pairing::create_pairing_qr,
             seerr::seerr_connection,
             seerr::seerr_connect,
             seerr::seerr_configure,

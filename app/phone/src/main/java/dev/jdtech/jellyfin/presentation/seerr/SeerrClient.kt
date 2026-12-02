@@ -22,6 +22,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -114,6 +117,8 @@ internal class SeerrClient
 constructor(@ApplicationContext context: Context, private val jellyfin: JellyfinApi) {
     private val preferences = context.getSharedPreferences("findroid_seerr", Context.MODE_PRIVATE)
     private val reads = SeerrReadCache()
+    private val _changes = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val changes: SharedFlow<String> = _changes.asSharedFlow()
     private val http =
         OkHttpClient.Builder()
             .callTimeout(20, TimeUnit.SECONDS)
@@ -252,6 +257,10 @@ constructor(@ApplicationContext context: Context, private val jellyfin: Jellyfin
         return next
     }
 
+    fun importConnection(profile: String, connection: SeerrConnection) {
+        save(profile, connection)
+    }
+
     private fun save(profile: String, connection: SeerrConnection) {
         saved(profile)?.let(reads::clear)
         preferences
@@ -270,6 +279,7 @@ constructor(@ApplicationContext context: Context, private val jellyfin: Jellyfin
                     .toString(),
             )
             .apply()
+        _changes.tryEmit(profile)
     }
 
     suspend fun disconnect(profile: String, connection: SeerrConnection) {

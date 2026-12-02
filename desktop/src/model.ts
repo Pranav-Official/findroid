@@ -250,3 +250,14 @@ export const subtitlePresets: Record<string, SubtitleStyle> = {
   Contrast: { ...subtitleDefaults, size: 125, background_opacity: 100, width: 0 },
   Amber: { ...subtitleDefaults, color: '#ffcb66', background_opacity: 0, width: 2 },
 };
+
+export interface PairingQr {
+  svg: string;
+  code: string;
+  server_name: string;
+  server_url: string;
+  user_name: string;
+  has_seerr: boolean;
+  seerr_user?: string | null;
+  seerr_url?: string | null;
+}
