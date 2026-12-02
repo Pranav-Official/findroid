@@ -187,7 +187,11 @@ function pickBestCandidate(
   let target: HTMLElement | undefined;
   let best = Infinity;
   for (const candidate of pool) {
-    if (candidate === current || (row && dx && candidate.closest('[data-focus-row]') !== row)) continue;
+    if (candidate === current) continue;
+    const candidateRow = candidate.closest('[data-focus-row]');
+    // Left/Right stay within a focus row; Up/Down always leave the current focus row
+    if (row && dx && candidateRow !== row) continue;
+    if (row && dy && candidateRow === row) continue;
     const r = bounds(candidate);
     const primary = dx
       ? dx * (r.left + r.width / 2 - origin.left - origin.width / 2)
@@ -211,9 +215,11 @@ function pickBestCandidate(
 function closestVerticalScroller(el: HTMLElement): HTMLElement | null {
   let p = el.parentElement;
   while (p && p !== document.body && p !== document.documentElement) {
-    const cs = getComputedStyle(p);
-    if (isScrollableAxis(cs.overflowY, p.scrollHeight, p.clientHeight)) {
-      return p;
+    if (!p.hasAttribute('data-focus-row')) {
+      const cs = getComputedStyle(p);
+      if (isScrollableAxis(cs.overflowY, p.scrollHeight, p.clientHeight) && p.scrollHeight - p.clientHeight > 24) {
+        return p;
+      }
     }
     p = p.parentElement;
   }
@@ -245,7 +251,10 @@ export function useRemote() {
       }
       const scope = liveScope();
       const candidates = Array.from(scope.querySelectorAll<HTMLElement>(selector)).filter(
-        (el) => el.tabIndex >= 0 && el.getClientRects().length && !el.closest('[inert]'),
+        (el) =>
+          (el.tagName === 'SUMMARY' || el.tabIndex >= 0) &&
+          el.getClientRects().length &&
+          !el.closest('[inert]'),
       );
       if (!current || current === document.body || !scope.contains(current)) {
         event.preventDefault();
@@ -297,7 +306,20 @@ export function useRemote() {
       }
 
       event.preventDefault();
-      if (!target) return;
+      if (!target) {
+        // If no focusable element exists further down/up, gently scroll the main page so non-focusable details remain readable
+        if (dy !== 0 && !inHeader) {
+          const scroller = closestVerticalScroller(current);
+          if (scroller) {
+            easeScrollContainer(
+              scroller,
+              scroller.scrollTop + dy * Math.round(scroller.clientHeight * 0.45),
+              scroller.scrollLeft,
+            );
+          }
+        }
+        return;
+      }
       target.focus({ preventScroll: true });
       easeScrollIntoView(target);
     }

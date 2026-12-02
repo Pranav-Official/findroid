@@ -487,7 +487,7 @@ export function SeerrMetadata({ title, open }: { title: Title; open: (title: Tit
         )}
         {crew.length > 0 && (
           <details className="seerr-expand">
-            <summary>Full crew · {crew.length} credits</summary>
+            <summary tabIndex={0}>Full crew · {crew.length} credits</summary>
             {crewList(crew)}
           </details>
         )}
