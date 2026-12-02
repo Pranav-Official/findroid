@@ -54,6 +54,12 @@ constructor(
         }
     }
 
+    fun instantCommand(sessionId: String, name: String, args: Map<String, String> = emptyMap()) {
+        viewModelScope.launch {
+            client.sendCommand(sessionId, name, args)
+        }
+    }
+
     fun handoff(sessionId: String, itemId: UUID, positionMs: Long, onDone: (Boolean) -> Unit) {
         viewModelScope.launch {
             val ok = client.handoffPlayback(sessionId, itemId, positionMs)

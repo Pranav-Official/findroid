@@ -25,7 +25,7 @@ import { Timeline } from './Timeline';
 import { Artwork, ChoiceList, StateMessage } from './Theater';
 import { GamepadBar, type ControlHint } from './GamepadBar';
 import { useGamepadAction } from './gamepad';
-import { focusTarget, isBackKey } from './focus';
+import { activateFocused, focusTarget, isBackKey, moveFocus } from './focus';
 import type { LocalPlaybackSnapshot } from './ConnectSheet';
 import {
   call,
@@ -350,6 +350,16 @@ export function Player({
 
   useEffect(() => () => clearTimeout(syncBadgeTimer.current), []);
 
+  const playerRemoteRef = useRef({
+    shown: false,
+    options: undefined as 'Quality' | 'Audio' | 'Subtitles' | 'Speed' | undefined,
+    toggle: () => {},
+    seek: (_s: number) => {},
+    wake: () => {},
+    exit: () => {},
+    closeOptions: () => {},
+  });
+
   useEffect(() => {
     let live = true;
     let unPlaystate: (() => void) | undefined;
@@ -393,7 +403,51 @@ export function Player({
       const el = video.current;
       if (!el) return;
       const args = event.payload.arguments ?? {};
+      const state = playerRemoteRef.current;
       switch (event.payload.name) {
+        case 'MoveUp':
+        case 'MoveDown':
+        case 'MoveLeft':
+        case 'MoveRight': {
+          const keyMap = {
+            MoveUp: 'ArrowUp',
+            MoveDown: 'ArrowDown',
+            MoveLeft: 'ArrowLeft',
+            MoveRight: 'ArrowRight',
+          } as const;
+          if (!state.shown && !state.options) {
+            if (event.payload.name === 'MoveLeft') {
+              state.seek(position.current - 10);
+              state.wake();
+            } else if (event.payload.name === 'MoveRight') {
+              state.seek(position.current + 30);
+              state.wake();
+            } else {
+              state.wake();
+              requestAnimationFrame(() => focusTarget('player-toggle'));
+            }
+          } else {
+            state.wake();
+            moveFocus(keyMap[event.payload.name]);
+          }
+          break;
+        }
+        case 'Select':
+          if (!state.shown && !state.options) {
+            state.toggle();
+            state.wake();
+          } else {
+            state.wake();
+            activateFocused();
+          }
+          break;
+        case 'Back':
+          if (state.options) {
+            state.closeOptions();
+          } else {
+            state.exit();
+          }
+          break;
         case 'SetVolume': {
           const raw = Number(args.Volume);
           if (Number.isFinite(raw)) {
@@ -402,15 +456,33 @@ export function Player({
             setMuted(level === 0);
             el.volume = level;
             el.muted = level === 0;
-            wake();
+            state.wake();
           }
+          break;
+        }
+        case 'VolumeUp': {
+          const nextVol = Math.min(1, Number(((el.muted ? 0 : el.volume) + 0.1).toFixed(2)));
+          setVolume(nextVol);
+          setMuted(false);
+          el.volume = nextVol;
+          el.muted = false;
+          state.wake();
+          break;
+        }
+        case 'VolumeDown': {
+          const nextVol = Math.max(0, Number(((el.muted ? 0 : el.volume) - 0.1).toFixed(2)));
+          setVolume(nextVol);
+          setMuted(nextVol === 0);
+          el.volume = nextVol;
+          el.muted = nextVol === 0;
+          state.wake();
           break;
         }
         case 'ToggleMute': {
           const nextMuted = !el.muted;
           setMuted(nextMuted);
           el.muted = nextMuted;
-          wake();
+          state.wake();
           break;
         }
         case 'SetAudioStreamIndex': {
@@ -515,6 +587,15 @@ export function Player({
     (segment?.Type === 'Outro' || (duration > 40 && mediaTime > 5 && remainingSeconds <= 25));
 
   const shown = controls || scrubbing || paused || loading || !!options || !!error || !!segment;
+  playerRemoteRef.current = {
+    shown,
+    options,
+    toggle,
+    seek,
+    wake,
+    exit: () => void exitPlayer(),
+    closeOptions: () => setOptions(undefined),
+  };
   useEffect(() => {
     if (!shown) player.current?.focus({ preventScroll: true });
   }, [shown]);

@@ -73,7 +73,8 @@ input,
 select {
   -webkit-tap-highlight-color: transparent;
 }
-:where(summary, button, input, select, [tabindex='0']):focus-visible {
+:where(summary, button, input, select, [tabindex='0']):focus-visible,
+html[data-remote-nav='1'] :where(summary, button, input, select, [tabindex='0']):focus {
   outline: 3px solid var(--lime);
   outline-offset: 5px;
 }
@@ -509,15 +510,18 @@ p {
     calc(920px * var(--ui-scale))
   );
 }
-.tile:focus-visible {
+.tile:focus-visible,
+html[data-remote-nav='1'] .tile:focus {
   outline: none;
 }
-.tile:focus-visible .tile-image {
+.tile:focus-visible .tile-image,
+html[data-remote-nav='1'] .tile:focus .tile-image {
   outline: 3px solid var(--lime);
   outline-offset: 4px;
 }
 .tile:not(:disabled):hover,
-.tile:focus-visible {
+.tile:focus-visible,
+html[data-remote-nav='1'] .tile:focus {
   color: var(--lime);
 }
 .tile-image {

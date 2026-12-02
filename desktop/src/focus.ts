@@ -31,8 +31,54 @@ export function focusTarget(id?: string, fallback = true) {
   return true;
 }
 
+export function enableRemoteFocusMode() {
+  document.documentElement.dataset.remoteNav = '1';
+}
+
+export function moveFocus(direction: 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight') {
+  enableRemoteFocusMode();
+  const target = (document.activeElement as HTMLElement | null) ?? document.body;
+  target.dispatchEvent(
+    new KeyboardEvent('keydown', {
+      key: direction,
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
+}
+
+export function activateFocused() {
+  enableRemoteFocusMode();
+  const scope = liveScope();
+  const active = document.activeElement as HTMLElement | null;
+  if (
+    !active ||
+    active === document.body ||
+    active === document.documentElement ||
+    !scope.contains(active) ||
+    active.closest('[inert]') ||
+    active.getClientRects().length === 0
+  ) {
+    focusTarget();
+    return;
+  }
+  if (
+    active instanceof HTMLInputElement &&
+    !['button', 'checkbox', 'radio', 'submit', 'reset'].includes(active.type)
+  ) {
+    active.focus();
+    return;
+  }
+  active.click();
+}
+
 export function useRemote() {
   useEffect(() => {
+    function clearRemoteMode() {
+      if (document.documentElement.dataset.remoteNav) {
+        delete document.documentElement.dataset.remoteNav;
+      }
+    }
     function navigate(event: KeyboardEvent) {
       const direction = arrows[event.key];
       if (!direction || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
@@ -88,7 +134,11 @@ export function useRemote() {
       target.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
     }
     window.addEventListener('keydown', navigate);
-    return () => window.removeEventListener('keydown', navigate);
+    window.addEventListener('pointermove', clearRemoteMode, { passive: true });
+    return () => {
+      window.removeEventListener('keydown', navigate);
+      window.removeEventListener('pointermove', clearRemoteMode);
+    };
   }, []);
 }
 

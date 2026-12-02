@@ -1,24 +1,30 @@
 package dev.jdtech.jellyfin.presentation.connect
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -45,9 +51,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
@@ -189,9 +199,16 @@ fun FindroidConnectSheet(
     onRefresh: () -> Unit,
     onPlaystate: (sessionId: String, command: String, seekMs: Long?) -> Unit,
     onCommand: (sessionId: String, name: String, args: Map<String, String>) -> Unit,
+    onInstantCommand: (sessionId: String, name: String, args: Map<String, String>) -> Unit,
     onPullHere: (session: RemoteSession) -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var selectedSessionId by remember(sessions) {
+        mutableStateOf(sessions.firstOrNull()?.id)
+    }
+    val activeSession =
+        sessions.firstOrNull { it.id == selectedSessionId } ?: sessions.firstOrNull()
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -200,6 +217,7 @@ fun FindroidConnectSheet(
         Column(
             modifier =
                 Modifier.fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .navigationBarsPadding()
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 24.dp),
@@ -222,11 +240,11 @@ fun FindroidConnectSheet(
                     )
                     Column {
                         Text(
-                            text = "Findroid Connect",
+                            text = "Findroid Remote",
                             style = MaterialTheme.typography.titleLarge,
                         )
                         Text(
-                            text = "Control Linux or hand off playback",
+                            text = "Navigate, control & hand off playback",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -237,7 +255,7 @@ fun FindroidConnectSheet(
                 }
             }
 
-            if (sessions.isEmpty()) {
+            if (sessions.isEmpty() || activeSession == null) {
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = MaterialTheme.colorScheme.surfaceContainer,
@@ -255,71 +273,150 @@ fun FindroidConnectSheet(
                         )
                         Text(
                             text =
-                                "Open Findroid on Linux or another device signed into the same Jellyfin account to control playback or hand off seamlessly.",
+                                "Open Findroid on Linux or another device signed into the same Jellyfin account to use your phone as a remote or hand off playback.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
             } else {
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(sessions, key = { it.id }) { session ->
-                        RemoteSessionCard(
-                            session = session,
-                            onPlaystate = onPlaystate,
-                            onCommand = onCommand,
-                            onPullHere = { onPullHere(session) },
-                        )
+                if (sessions.size > 1) {
+                    Row(
+                        modifier =
+                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        sessions.forEach { s ->
+                            val isSelected = s.id == activeSession.id
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color =
+                                    if (isSelected) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                border =
+                                    if (isSelected) null
+                                    else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier.clickable { selectedSessionId = s.id },
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    if (s.nowPlaying != null) {
+                                        Box(
+                                            modifier =
+                                                Modifier.size(7.dp)
+                                                    .clip(CircleShape)
+                                                    .background(
+                                                        if (isSelected) {
+                                                            MaterialTheme.colorScheme.onPrimary
+                                                        } else {
+                                                            MaterialTheme.colorScheme.primary
+                                                        },
+                                                    ),
+                                        )
+                                    }
+                                    Text(
+                                        text = s.deviceName,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color =
+                                            if (isSelected) MaterialTheme.colorScheme.onPrimary
+                                            else MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
+
+                RemoteSessionControlPad(
+                    session = activeSession,
+                    onPlaystate = onPlaystate,
+                    onCommand = onCommand,
+                    onInstantCommand = onInstantCommand,
+                    onPullHere = { onPullHere(activeSession) },
+                )
             }
         }
     }
 }
 
 @Composable
-private fun RemoteSessionCard(
+private fun RemoteSessionControlPad(
     session: RemoteSession,
     onPlaystate: (String, String, Long?) -> Unit,
     onCommand: (String, String, Map<String, String>) -> Unit,
+    onInstantCommand: (String, String, Map<String, String>) -> Unit,
     onPullHere: () -> Unit,
 ) {
+    val haptics = LocalHapticFeedback.current
+    var showKeyboard by remember(session.id) { mutableStateOf(false) }
     var searchDraft by remember(session.id) { mutableStateOf("") }
     val item = session.nowPlaying
     var sliderPos by remember(session.id, session.positionMs) {
         mutableFloatStateOf(session.positionMs.toFloat())
     }
-    var volumePos by remember(session.id, session.volumeLevel) {
-        mutableFloatStateOf((session.volumeLevel ?: 100).toFloat())
+
+    fun navTap(commandName: String) {
+        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        onInstantCommand(session.id, commandName, emptyMap())
+    }
+
+    fun okTap() {
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        onInstantCommand(session.id, "Select", emptyMap())
     }
 
     Surface(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            // Device status header
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = session.deviceName,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = session.client,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.size(40.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                painter = painterResource(CoreR.drawable.ic_tv),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = session.deviceName,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = session.client,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
                 Surface(
                     shape = RoundedCornerShape(999.dp),
@@ -338,98 +435,187 @@ private fun RemoteSessionCard(
                                 else -> "Ready"
                             },
                         style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
                         color =
                             if (item != null && !session.isPaused) {
                                 MaterialTheme.colorScheme.onPrimaryContainer
                             } else {
                                 MaterialTheme.colorScheme.onSurfaceVariant
                             },
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                     )
                 }
             }
 
+            // Active playback banner + scrub + Pull here
             if (item != null) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    AsyncImage(
-                        model = item.imageUrl,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier =
-                            Modifier.width(96.dp)
-                                .aspectRatio(16f / 9f)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                    )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = item.name,
-                            style = MaterialTheme.typography.titleSmall,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        item.episodeSubtitle?.let { sub ->
-                            Text(
-                                text = sub,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-
-                if (item.runtimeMs > 0L && session.supportsRemote) {
-                    Column {
-                        Slider(
-                            value = sliderPos.coerceIn(0f, item.runtimeMs.toFloat()),
-                            onValueChange = { sliderPos = it },
-                            onValueChangeFinished = {
-                                onPlaystate(session.id, "Seek", sliderPos.toLong())
-                            },
-                            valueRange = 0f..item.runtimeMs.toFloat(),
-                        )
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Text(
-                                text = formatClock(sliderPos.toLong()),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            AsyncImage(
+                                model = item.imageUrl,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier =
+                                    Modifier.width(76.dp)
+                                        .aspectRatio(16f / 9f)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceContainer),
                             )
-                            Text(
-                                text = formatClock(item.runtimeMs),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = item.name,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                item.episodeSubtitle?.let { sub ->
+                                    Text(
+                                        text = sub,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            Button(
+                                onClick = onPullHere,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                colors =
+                                    ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.primary,
+                                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                                    ),
+                            ) {
+                                Text("Pull", style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+
+                        if (item.runtimeMs > 0L && session.supportsRemote) {
+                            Column {
+                                Slider(
+                                    value = sliderPos.coerceIn(0f, item.runtimeMs.toFloat()),
+                                    onValueChange = { sliderPos = it },
+                                    onValueChangeFinished = {
+                                        onPlaystate(session.id, "Seek", sliderPos.toLong())
+                                    },
+                                    valueRange = 0f..item.runtimeMs.toFloat(),
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        text = formatClock(sliderPos.toLong()),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Text(
+                                        text = formatClock(item.runtimeMs),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
+            }
 
-                if (session.supportsRemote) {
+            if (session.supportsRemote) {
+                // Sculpted Circular TV D-Pad
+                RemoteDPad(
+                    onUp = { navTap("MoveUp") },
+                    onDown = { navTap("MoveDown") },
+                    onLeft = { navTap("MoveLeft") },
+                    onRight = { navTap("MoveRight") },
+                    onOk = { okTap() },
+                )
+
+                // Navigation row: Back · Home · Search · Fullscreen
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    RemotePillAction(
+                        icon = CoreR.drawable.ic_arrow_left,
+                        label = "Back",
+                        onClick = { navTap("Back") },
+                        modifier = Modifier.weight(1f),
+                    )
+                    RemotePillAction(
+                        icon = CoreR.drawable.ic_home,
+                        label = "Home",
+                        onClick = { navTap("GoHome") },
+                        modifier = Modifier.weight(1f),
+                    )
+                    RemotePillAction(
+                        icon = CoreR.drawable.ic_search,
+                        label = "Search",
+                        highlighted = showKeyboard,
+                        onClick = {
+                            navTap("GoToSearch")
+                            showKeyboard = !showKeyboard
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    RemotePillAction(
+                        icon = R.drawable.ic_fullscreen,
+                        label = "Full",
+                        onClick = { navTap("ToggleFullscreen") },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+
+                // Media transport & volume rocker
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    // Transport cluster
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         FilledTonalIconButton(
                             onClick = {
-                                onPlaystate(
-                                    session.id,
-                                    "Seek",
-                                    (session.positionMs - 10_000L).coerceAtLeast(0L),
-                                )
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                if (item != null) {
+                                    onPlaystate(
+                                        session.id,
+                                        "Seek",
+                                        (session.positionMs - 10_000L).coerceAtLeast(0L),
+                                    )
+                                } else {
+                                    onInstantCommand(session.id, "PageUp", emptyMap())
+                                }
                             },
-                            modifier = Modifier.size(48.dp),
+                            modifier = Modifier.size(44.dp),
                         ) {
-                            Icon(painterResource(CoreR.drawable.ic_rewind), "Rewind 10s")
+                            Icon(
+                                painterResource(CoreR.drawable.ic_rewind),
+                                contentDescription = "Rewind 10s",
+                                modifier = Modifier.size(18.dp),
+                            )
                         }
                         FilledIconButton(
-                            onClick = { onPlaystate(session.id, "PlayPause", null) },
-                            modifier = Modifier.size(54.dp),
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onPlaystate(session.id, "PlayPause", null)
+                            },
+                            modifier = Modifier.size(50.dp),
                             colors =
                                 IconButtonDefaults.filledIconButtonColors(
                                     containerColor = MaterialTheme.colorScheme.primary,
@@ -439,65 +625,159 @@ private fun RemoteSessionCard(
                             Icon(
                                 painter =
                                     painterResource(
-                                        if (session.isPaused) CoreR.drawable.ic_play
-                                        else CoreR.drawable.ic_pause,
+                                        if (item != null && !session.isPaused) CoreR.drawable.ic_pause
+                                        else CoreR.drawable.ic_play,
                                     ),
-                                contentDescription = if (session.isPaused) "Resume" else "Pause",
+                                contentDescription = "Play or Pause",
+                                modifier = Modifier.size(20.dp),
                             )
                         }
                         FilledTonalIconButton(
                             onClick = {
-                                val target = session.positionMs + 30_000L
-                                val clamped =
-                                    if (item.runtimeMs > 0L) target.coerceAtMost(item.runtimeMs)
-                                    else target
-                                onPlaystate(session.id, "Seek", clamped)
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                if (item != null) {
+                                    val target = session.positionMs + 30_000L
+                                    val clamped =
+                                        if (item.runtimeMs > 0L) target.coerceAtMost(item.runtimeMs)
+                                        else target
+                                    onPlaystate(session.id, "Seek", clamped)
+                                } else {
+                                    onInstantCommand(session.id, "PageDown", emptyMap())
+                                }
                             },
-                            modifier = Modifier.size(48.dp),
+                            modifier = Modifier.size(44.dp),
                         ) {
-                            Icon(painterResource(CoreR.drawable.ic_fast_forward), "Forward 30s")
+                            Icon(
+                                painterResource(CoreR.drawable.ic_fast_forward),
+                                contentDescription = "Forward 30s",
+                                modifier = Modifier.size(18.dp),
+                            )
                         }
-                        FilledTonalIconButton(
-                            onClick = { onPlaystate(session.id, "Stop", null) },
-                            modifier = Modifier.size(48.dp),
-                        ) {
-                            Icon(painterResource(CoreR.drawable.ic_x), "Stop")
+                        if (item != null) {
+                            FilledTonalIconButton(
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onPlaystate(session.id, "Stop", null)
+                                },
+                                modifier = Modifier.size(44.dp),
+                            ) {
+                                Icon(
+                                    painterResource(CoreR.drawable.ic_x),
+                                    contentDescription = "Stop playback",
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
                         }
                     }
 
+                    // Volume rocker pill
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                        ) {
+                            IconButton(
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onInstantCommand(session.id, "VolumeDown", emptyMap())
+                                },
+                                modifier = Modifier.size(40.dp),
+                            ) {
+                                Icon(
+                                    painterResource(CoreR.drawable.ic_minus_fat),
+                                    contentDescription = "Volume down",
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onCommand(session.id, "ToggleMute", emptyMap())
+                                },
+                                modifier = Modifier.size(40.dp),
+                            ) {
+                                Icon(
+                                    painterResource(
+                                        if (session.isMuted) CoreR.drawable.ic_volume_0
+                                        else CoreR.drawable.ic_volume,
+                                    ),
+                                    contentDescription = if (session.isMuted) "Unmute" else "Mute",
+                                    tint =
+                                        if (session.isMuted) MaterialTheme.colorScheme.error
+                                        else MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onInstantCommand(session.id, "VolumeUp", emptyMap())
+                                },
+                                modifier = Modifier.size(40.dp),
+                            ) {
+                                Icon(
+                                    painterResource(CoreR.drawable.ic_plus),
+                                    contentDescription = "Volume up",
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Collapsible keyboard bar (never steals focus on open)
+                AnimatedVisibility(visible = showKeyboard) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        IconButton(
-                            onClick = { onCommand(session.id, "ToggleMute", emptyMap()) },
-                            modifier = Modifier.size(44.dp),
-                        ) {
-                            Icon(
-                                painterResource(
-                                    if (session.isMuted) CoreR.drawable.ic_volume_0
-                                    else CoreR.drawable.ic_volume,
+                        OutlinedTextField(
+                            value = searchDraft,
+                            onValueChange = { searchDraft = it },
+                            placeholder = { Text("Search on ${session.deviceName}…") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                            keyboardActions =
+                                KeyboardActions(
+                                    onSend = {
+                                        val text = searchDraft.trim()
+                                        if (text.isNotEmpty()) {
+                                            onInstantCommand(
+                                                session.id,
+                                                "SendString",
+                                                mapOf("String" to text),
+                                            )
+                                            searchDraft = ""
+                                        }
+                                    },
                                 ),
-                                contentDescription = if (session.isMuted) "Unmute" else "Mute",
-                            )
-                        }
-                        Slider(
-                            value = if (session.isMuted) 0f else volumePos,
-                            onValueChange = { volumePos = it },
-                            onValueChangeFinished = {
-                                onCommand(
-                                    session.id,
-                                    "SetVolume",
-                                    mapOf("Volume" to volumePos.toInt().toString()),
-                                )
-                            },
-                            valueRange = 0f..100f,
                             modifier = Modifier.weight(1f),
                         )
+                        FilledTonalButton(
+                            enabled = searchDraft.isNotBlank(),
+                            onClick = {
+                                val text = searchDraft.trim()
+                                if (text.isNotEmpty()) {
+                                    onInstantCommand(
+                                        session.id,
+                                        "SendString",
+                                        mapOf("String" to text),
+                                    )
+                                    searchDraft = ""
+                                }
+                            },
+                        ) {
+                            Text("Send")
+                        }
                     }
                 }
-
+            } else if (item != null) {
                 Button(
                     onClick = onPullHere,
                     modifier = Modifier.fillMaxWidth().height(48.dp),
@@ -516,34 +796,162 @@ private fun RemoteSessionCard(
                     Text("Continue on this phone")
                 }
             }
+        }
+    }
+}
 
-            if (session.supportsRemote) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    OutlinedTextField(
-                        value = searchDraft,
-                        onValueChange = { searchDraft = it },
-                        placeholder = { Text("Type to search on ${session.deviceName}…") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f),
+@Composable
+private fun RemoteDPad(
+    onUp: () -> Unit,
+    onDown: () -> Unit,
+    onLeft: () -> Unit,
+    onRight: () -> Unit,
+    onOk: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier.size(216.dp),
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        tonalElevation = 2.dp,
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            // Up
+            Box(
+                modifier =
+                    Modifier.align(Alignment.TopCenter)
+                        .padding(top = 6.dp)
+                        .size(width = 88.dp, height = 60.dp)
+                        .clip(RoundedCornerShape(24.dp))
+                        .clickable(onClick = onUp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(CoreR.drawable.ic_chevron_up),
+                    contentDescription = "Up",
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(26.dp),
+                )
+            }
+
+            // Down
+            Box(
+                modifier =
+                    Modifier.align(Alignment.BottomCenter)
+                        .padding(bottom = 6.dp)
+                        .size(width = 88.dp, height = 60.dp)
+                        .clip(RoundedCornerShape(24.dp))
+                        .clickable(onClick = onDown),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(CoreR.drawable.ic_chevron_down),
+                    contentDescription = "Down",
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(26.dp),
+                )
+            }
+
+            // Left (chevron_down rotated 90 deg)
+            Box(
+                modifier =
+                    Modifier.align(Alignment.CenterStart)
+                        .padding(start = 6.dp)
+                        .size(width = 60.dp, height = 88.dp)
+                        .clip(RoundedCornerShape(24.dp))
+                        .clickable(onClick = onLeft),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(CoreR.drawable.ic_chevron_down),
+                    contentDescription = "Left",
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(26.dp).rotate(90f),
+                )
+            }
+
+            // Right (chevron_down rotated -90 deg)
+            Box(
+                modifier =
+                    Modifier.align(Alignment.CenterEnd)
+                        .padding(end = 6.dp)
+                        .size(width = 60.dp, height = 88.dp)
+                        .clip(RoundedCornerShape(24.dp))
+                        .clickable(onClick = onRight),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(CoreR.drawable.ic_chevron_down),
+                    contentDescription = "Right",
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(26.dp).rotate(-90f),
+                )
+            }
+
+            // Center OK button
+            Surface(
+                modifier = Modifier.align(Alignment.Center).size(76.dp),
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primary,
+                shadowElevation = 6.dp,
+                onClick = onOk,
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = "OK",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.onPrimary,
                     )
-                    FilledTonalButton(
-                        enabled = searchDraft.isNotBlank(),
-                        onClick = {
-                            val text = searchDraft.trim()
-                            if (text.isNotEmpty()) {
-                                onCommand(session.id, "SendString", mapOf("String" to text))
-                                searchDraft = ""
-                            }
-                        },
-                    ) {
-                        Text("Send")
-                    }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun RemotePillAction(
+    icon: Int,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    highlighted: Boolean = false,
+) {
+    Surface(
+        modifier = modifier.height(50.dp),
+        shape = RoundedCornerShape(14.dp),
+        color =
+            if (highlighted) MaterialTheme.colorScheme.primaryContainer
+            else MaterialTheme.colorScheme.surfaceContainerHigh,
+        border =
+            BorderStroke(
+                1.dp,
+                if (highlighted) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.outlineVariant,
+            ),
+        onClick = onClick,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Icon(
+                painter = painterResource(icon),
+                contentDescription = label,
+                tint =
+                    if (highlighted) MaterialTheme.colorScheme.onPrimaryContainer
+                    else MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color =
+                    if (highlighted) MaterialTheme.colorScheme.onPrimaryContainer
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
         }
     }
 }

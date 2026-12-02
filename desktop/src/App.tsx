@@ -22,7 +22,7 @@ import {
   Settings as SettingsIcon,
   Trash2,
 } from 'lucide-react';
-import { focusTarget, isBackKey, useRemote } from './focus';
+import { activateFocused, enableRemoteFocusMode, focusTarget, isBackKey, moveFocus, useRemote } from './focus';
 import {
   Brand,
   Hero,
@@ -285,13 +285,67 @@ export function App() {
           }
           break;
         }
+        case 'MoveUp':
+          if (!playing) moveFocus('ArrowUp');
+          break;
+        case 'MoveDown':
+          if (!playing) moveFocus('ArrowDown');
+          break;
+        case 'MoveLeft':
+          if (!playing) moveFocus('ArrowLeft');
+          break;
+        case 'MoveRight':
+          if (!playing) moveFocus('ArrowRight');
+          break;
+        case 'Select':
+          if (!playing) activateFocused();
+          break;
+        case 'PageUp':
+          if (!playing) {
+            enableRemoteFocusMode();
+            content.current?.scrollBy({
+              top: -Math.round((content.current.clientHeight || 600) * 0.65),
+              behavior: 'smooth',
+            });
+          }
+          break;
+        case 'PageDown':
+          if (!playing) {
+            enableRemoteFocusMode();
+            content.current?.scrollBy({
+              top: Math.round((content.current.clientHeight || 600) * 0.65),
+              behavior: 'smooth',
+            });
+          }
+          break;
+        case 'GoToSearch':
+          setPlaying(undefined);
+          setConnectOpen(false);
+          enableRemoteFocusMode();
+          go({ view: 'search' });
+          break;
+        case 'GoToSettings':
+          setPlaying(undefined);
+          setConnectOpen(false);
+          enableRemoteFocusMode();
+          go({ view: 'settings' });
+          break;
+        case 'ToggleFullscreen':
+          void fullscreen();
+          break;
         case 'GoHome':
           setPlaying(undefined);
           setConnectOpen(false);
+          enableRemoteFocusMode();
           go(initialRoute, true);
           break;
         case 'Back':
-          if (!playing) back();
+          if (connectOpen) {
+            setConnectOpen(false);
+          } else if (!playing) {
+            enableRemoteFocusMode();
+            back();
+          }
           break;
         case 'DisplayMessage': {
           const text = String(args.Text ?? args.Header ?? '').trim();

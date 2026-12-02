@@ -377,6 +377,7 @@ private fun MainNavigation(
             onRefresh = { connectViewModel.refresh() },
             onPlaystate = { id, cmd, seekMs -> connectViewModel.playstate(id, cmd, seekMs) },
             onCommand = { id, name, args -> connectViewModel.command(id, name, args) },
+            onInstantCommand = { id, name, args -> connectViewModel.instantCommand(id, name, args) },
             onPullHere = { session ->
                 val item = session.nowPlaying ?: return@FindroidConnectSheet
                 if (session.supportsRemote) {
