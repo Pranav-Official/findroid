@@ -128,6 +128,46 @@ export interface Downloads {
   items: Item[];
   inflight: { id: string; received: number; total: number | null }[];
 }
+export interface Chapter {
+  name: string;
+  start: number;
+}
+export interface Trickplay {
+  width: number;
+  height: number;
+  tileWidth: number;
+  tileHeight: number;
+  thumbnailCount: number;
+  interval: number;
+  urlTemplate: string;
+}
+export interface RemoteSession {
+  id: string;
+  device_id: string;
+  device_name: string;
+  client: string;
+  user_name: string;
+  supports_remote: boolean;
+  is_paused: boolean;
+  is_muted: boolean;
+  volume: number | null;
+  position_ticks: number | null;
+  now_playing: Item | null;
+}
+export interface IncomingPlay {
+  item: Item;
+  start_position_ticks: number | null;
+  audio_stream_index: number | null;
+  subtitle_stream_index: number | null;
+}
+export interface IncomingPlaystate {
+  command: string;
+  seek_position_ticks: number | null;
+}
+export interface IncomingCommand {
+  name: string;
+  arguments: Record<string, unknown>;
+}
 export interface Stream {
   url: string;
   source?: string;
@@ -135,6 +175,8 @@ export interface Stream {
   method: 'DirectPlay' | 'Transcode';
   tracks: { index: number; kind: 'audio' | 'subtitle'; label: string; url?: string }[];
   segments: { Type: string; StartTicks: number; EndTicks: number }[];
+  chapters?: Chapter[];
+  trickplay?: Trickplay | null;
 }
 export const call = <T>(name: string, args?: Record<string, unknown>) => invoke<T>(name, args);
 export const message = (e: unknown) => (e instanceof Error ? e.message : String(e));

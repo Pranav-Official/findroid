@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { listen } from '@tauri-apps/api/event';
 import {
   ArrowDown,
   ArrowLeft,
@@ -7,6 +8,7 @@ import {
   ArrowUp,
   ArrowUpDown,
   Bookmark,
+  Cast,
   Check,
   Clock3,
   Download,
@@ -36,6 +38,7 @@ import { Settings } from './Settings';
 import { Seerr, SeerrDetails, type Connection, type Title } from './Seerr';
 import { CombinedSeasonsSection, LibrarySeerrSection, useLibrarySeerr } from './LibrarySeerr';
 import { Player, type Playing } from './Player';
+import { ConnectSheet, type LocalPlaybackSnapshot } from './ConnectSheet';
 import { GamepadBar, type ControlHint } from './GamepadBar';
 import { resolveControllerStyle, useGamepad } from './gamepad';
 import {
@@ -43,13 +46,17 @@ import {
   isVideo,
   message,
   resumeAt,
+  seconds,
   uiScaleOption,
   type Details,
   type Downloads,
   type Home,
+  type IncomingCommand,
+  type IncomingPlay,
   type Item,
   type Page,
   type Preferences,
+  type RemoteSession,
   type Session,
 } from './model';
 
@@ -75,6 +82,10 @@ export function App() {
   const [refresh, setRefresh] = useState(0);
   const [homeStatus, setHomeStatus] = useState({ busy: true, error: '' });
   const [playing, setPlaying] = useState<Playing>();
+  const [connectOpen, setConnectOpen] = useState(false);
+  const [connectSnapshot, setConnectSnapshot] = useState<LocalPlaybackSnapshot>();
+  const [connectCount, setConnectCount] = useState(0);
+  const [remoteSearch, setRemoteSearch] = useState('');
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const [toast, setToast] = useState('');
@@ -218,6 +229,89 @@ export function App() {
     };
   }, []);
   useEffect(() => {
+    if (!session?.active) {
+      setConnectCount(0);
+      return;
+    }
+    let live = true;
+    const poll = () => {
+      void call<RemoteSession[]>('connect_devices')
+        .then((list) => {
+          if (live) setConnectCount(list.length);
+        })
+        .catch(() => {});
+    };
+    poll();
+    const timer = window.setInterval(poll, 12_000);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+  }, [session?.active]);
+
+  useEffect(() => {
+    let live = true;
+    let unPlay: (() => void) | undefined;
+    let unCommand: (() => void) | undefined;
+
+    void listen<IncomingPlay>('connect:play', (event) => {
+      if (!live) return;
+      const { item, start_position_ticks, audio_stream_index, subtitle_stream_index } =
+        event.payload;
+      setConnectOpen(false);
+      setConnectSnapshot(undefined);
+      play(item, {
+        position: start_position_ticks != null ? seconds(start_position_ticks) : undefined,
+        audio: audio_stream_index ?? undefined,
+        subtitle: subtitle_stream_index ?? undefined,
+      });
+      notify(`Playing “${item.Name}” via Findroid Connect`);
+    }).then((unsub) => {
+      if (live) unPlay = unsub;
+      else unsub();
+    });
+
+    void listen<IncomingCommand>('connect:command', (event) => {
+      if (!live) return;
+      const args = event.payload.arguments ?? {};
+      switch (event.payload.name) {
+        case 'SendString': {
+          const text = String(args.String ?? '').trim();
+          if (text) {
+            setPlaying(undefined);
+            setConnectOpen(false);
+            setRemoteSearch(text);
+            go({ view: 'search' });
+          }
+          break;
+        }
+        case 'GoHome':
+          setPlaying(undefined);
+          setConnectOpen(false);
+          go(initialRoute, true);
+          break;
+        case 'Back':
+          if (!playing) back();
+          break;
+        case 'DisplayMessage': {
+          const text = String(args.Text ?? args.Header ?? '').trim();
+          if (text) notify(text);
+          break;
+        }
+      }
+    }).then((unsub) => {
+      if (live) unCommand = unsub;
+      else unsub();
+    });
+
+    return () => {
+      live = false;
+      unPlay?.();
+      unCommand?.();
+    };
+  });
+
+  useEffect(() => {
     if (!session?.active) return;
     let current = true;
     void call<Home>('home')
@@ -350,6 +444,19 @@ export function App() {
           </nav>
           <div className="nav-utils">
             <button
+              className="icon-button connect-trigger"
+              aria-label="Findroid Connect"
+              data-focus-id="nav-connect"
+              title="Findroid Connect"
+              onClick={() => {
+                setConnectSnapshot(undefined);
+                setConnectOpen(true);
+              }}
+            >
+              <Cast />
+              {connectCount > 0 && <span className="connect-dot" aria-hidden="true" />}
+            </button>
+            <button
               className="icon-button"
               aria-label="Search"
               data-focus-id="nav-search"
@@ -444,7 +551,14 @@ export function App() {
               <Browse libraries={home.libraries} onOpen={open} refresh={refresh} />
             )}
             {backgroundView === 'discover' && <Seerr key={profile.id} username={profile.user} />}
-            {backgroundView === 'search' && <Browse search onOpen={open} refresh={refresh} />}
+            {backgroundView === 'search' && (
+              <Browse
+                search
+                initialQuery={remoteSearch}
+                onOpen={open}
+                refresh={refresh}
+              />
+            )}
             {backgroundView === 'saved' && <Saved later={home.later} onOpen={open} refresh={refresh} />}
             {backgroundView === 'downloads' && (
               <DownloadShelf open={(item) => play(item, { offline: true })} notify={notify} />
@@ -501,6 +615,33 @@ export function App() {
           next={(item) => play(item, { start: true })}
           fullscreen={() => void fullscreen()}
           gamepadBar={{ show: showGamepadBar, style: controllerStyle }}
+          hasConnectDevices={connectCount > 0}
+          onOpenConnect={(snapshot) => {
+            setConnectSnapshot(snapshot);
+            setConnectOpen(true);
+          }}
+        />
+      )}
+      {connectOpen && (
+        <ConnectSheet
+          currentPlayback={connectSnapshot}
+          onClose={() => {
+            setConnectOpen(false);
+            setConnectSnapshot(undefined);
+          }}
+          onSent={(deviceName) => {
+            setConnectOpen(false);
+            setConnectSnapshot(undefined);
+            if (playing) closePlayer();
+            notify(`Sent playback to ${deviceName}.`);
+          }}
+          onPull={(item, position) => {
+            setConnectOpen(false);
+            setConnectSnapshot(undefined);
+            play(item, { position });
+            notify(`Pulled “${item.Name}” to this PC.`);
+          }}
+          notify={notify}
         />
       )}
       {!playing && showGamepadBar && (
@@ -547,18 +688,23 @@ function browseHints(route: Route, hasHistory: boolean): ControlHint[] {
 function Browse({
   libraries,
   search,
+  initialQuery,
   onOpen,
   refresh,
   favorite,
 }: {
   libraries?: Item[];
   search?: boolean;
+  initialQuery?: string;
   favorite?: boolean;
   onOpen: (i: Item) => void;
   refresh: number;
 }) {
   const [parent, setParent] = useState<string>();
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(initialQuery ?? '');
+  useEffect(() => {
+    if (search && initialQuery) setQuery(initialQuery);
+  }, [search, initialQuery]);
   const [keyboard, setKeyboard] = useState(false);
   const [sort, setSort] = useState('SortName');
   const [unwatched, setUnwatched] = useState(false);

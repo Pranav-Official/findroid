@@ -107,6 +107,22 @@
                 android:layout_weight="1" />
 
             <ImageButton
+                android:id="@+id/btn_connect"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="end"
+                android:background="@drawable/transparent_circle_background"
+                android:contentDescription="Findroid Connect"
+                android:padding="16dp"
+                android:src="@drawable/ic_cast_connect"
+                app:tint="@android:color/white" />
+
+            <Space
+                android:id="@+id/space_connect"
+                android:layout_width="12dp"
+                android:layout_height="0dp" />
+
+            <ImageButton
                 android:id="@+id/btn_pip"
                 android:layout_width="wrap_content"
                 android:layout_height="match_parent"
@@ -250,15 +266,55 @@
         android:orientation="vertical"
         android:padding="16dp">
 
-        <ImageView
-            android:id="@+id/image_preview"
-            android:layout_width="160dp"
-            android:layout_height="90dp"
+        <LinearLayout
+            android:id="@+id/preview_container"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
             android:layout_gravity="start"
-            android:background="@android:color/transparent"
+            android:layout_marginBottom="8dp"
+            android:background="@drawable/studio_preview_card"
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
+            android:padding="6dp"
             android:visibility="gone"
-            tools:visibility="visible"
-            android:contentDescription="@string/player_trickplay" />
+            tools:visibility="visible">
+
+            <ImageView
+                android:id="@+id/image_preview"
+                android:layout_width="168dp"
+                android:layout_height="94dp"
+                android:layout_marginBottom="4dp"
+                android:background="@android:color/transparent"
+                android:contentDescription="@string/player_trickplay"
+                android:scaleType="centerCrop"
+                android:visibility="gone"
+                tools:visibility="visible" />
+
+            <TextView
+                android:id="@+id/preview_chapter"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:maxWidth="168dp"
+                android:textColor="@color/studio_player_ivory"
+                android:textSize="11sp"
+                android:textStyle="bold"
+                android:visibility="gone"
+                tools:text="Opening Scene"
+                tools:visibility="visible" />
+
+            <TextView
+                android:id="@+id/preview_time"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="monospace"
+                android:textColor="@color/studio_player_lime"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                tools:text="14:22" />
+
+        </LinearLayout>
 
         <LinearLayout
             android:layout_width="wrap_content"

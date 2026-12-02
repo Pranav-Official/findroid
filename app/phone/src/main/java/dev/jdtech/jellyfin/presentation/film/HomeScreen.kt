@@ -79,6 +79,8 @@ fun HomeScreen(
     onSettingsClick: () -> Unit,
     onManageServers: () -> Unit,
     onItemClick: (item: FindroidItem) -> Unit,
+    onConnectClick: (() -> Unit)? = null,
+    hasConnectDevices: Boolean = false,
     viewModel: HomeViewModel = hiltViewModel(),
     personalViewModel: PersonalHomeViewModel = hiltViewModel(),
 ) {
@@ -112,6 +114,8 @@ fun HomeScreen(
         watchLater = watchLater.filter { it.id in personal.watchLater },
         watchLaterError = watchLaterError,
         onSaveRows = personalViewModel::saveRows,
+        onConnectClick = onConnectClick,
+        hasConnectDevices = hasConnectDevices,
         onAction = { action ->
             when (action) {
                 is HomeAction.OnResumeClick -> {
@@ -148,6 +152,8 @@ private fun HomeScreenLayout(
     watchLater: List<FindroidItem> = emptyList(),
     watchLaterError: Boolean = false,
     onSaveRows: (String, List<HomeRow>) -> Unit = { _, _ -> },
+    onConnectClick: (() -> Unit)? = null,
+    hasConnectDevices: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
     val safePadding = rememberSafePadding(handleStartInsets = false)
@@ -188,6 +194,8 @@ private fun HomeScreenLayout(
             onUserClick = { onAction(HomeAction.OnSettingsClick) },
             onCustomize = if (personal.profile == null) null else ({ editHome = true }),
             modifier = Modifier.padding(itemsPadding),
+            onConnectClick = onConnectClick,
+            hasConnectDevices = hasConnectDevices,
         )
 
         PullToRefreshBox(

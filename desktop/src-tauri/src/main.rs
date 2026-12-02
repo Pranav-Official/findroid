@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod api;
+mod connect;
 mod gamepad;
 mod media;
 mod seerr;
@@ -136,6 +137,7 @@ fn main() {
                 .map(|p| p.preferences.gamepad_enabled)
                 .unwrap_or(true);
             let gamepad_runtime = gamepad::GamepadRuntime::new(initial_gamepad_enabled);
+            let connect_notify = Arc::new(tokio::sync::Notify::new());
             let app = App {
                 seerr_reads: Arc::default(),
                 client: reqwest::Client::builder()
@@ -152,6 +154,7 @@ fn main() {
                         + Duration::from_millis(if restore_fullscreen { 2000 } else { 800 }),
                 )),
                 gamepad: gamepad_runtime.clone(),
+                connect_notify: connect_notify.clone(),
                 quick: Arc::new(Mutex::new(HashMap::new())),
                 transfers: Arc::new(Mutex::new(HashMap::new())),
             };
@@ -164,6 +167,7 @@ fn main() {
                 }
             });
             gamepad::spawn(tauri.handle().clone(), gamepad_runtime);
+            connect::spawn(tauri.handle().clone(), app.clone(), connect_notify);
             tauri.manage(app);
             if restore_fullscreen {
                 if let Some(window) = tauri.get_webview_window("main") {
@@ -212,6 +216,10 @@ fn main() {
             api::scan_library,
             api::playback,
             api::report,
+            connect::connect_devices,
+            connect::connect_handoff,
+            connect::connect_playstate,
+            connect::connect_command,
             seerr::seerr_connection,
             seerr::seerr_connect,
             seerr::seerr_configure,

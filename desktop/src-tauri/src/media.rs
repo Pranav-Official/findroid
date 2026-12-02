@@ -131,10 +131,11 @@ async fn forward(
             .unwrap()
             .insert(header::CONTENT_TYPE, HeaderValue::from_static("text/vtt"));
     }
+    let is_trickplay = lowercase.contains("/trickplay/");
     response
         .header(
             header::CACHE_CONTROL,
-            if safe_image {
+            if safe_image || is_trickplay {
                 "private, max-age=300"
             } else {
                 "no-store"

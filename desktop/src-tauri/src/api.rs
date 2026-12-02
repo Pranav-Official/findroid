@@ -209,7 +209,9 @@ fn store_account(app: &App, server: String, server_name: String, data: Value) ->
             c.profiles.push(profile);
         }
         Ok(())
-    })
+    })?;
+    app.connect_notify.notify_one();
+    Ok(())
 }
 
 #[tauri::command]
@@ -325,6 +327,7 @@ pub fn select_profile(
         Ok(enabled)
     })?;
     app.gamepad.set_enabled(&handle, gamepad_enabled);
+    app.connect_notify.notify_one();
     Ok(session(app))
 }
 
@@ -690,16 +693,81 @@ pub async fn playback(
             _ => {}
         }
     }
-    let segments = app
-        .get(&p, &format!("MediaSegments/{id}"), &[])
-        .await
+    let segments_path = format!("MediaSegments/{id}");
+    let item_path = format!("Items/{id}");
+    let meta_query = [("UserId", p.user_id.as_str()), ("Fields", "Chapters,Trickplay")];
+    let (segments_res, meta_res) = tokio::join!(
+        app.get(&p, &segments_path, &[]),
+        app.get(&p, &item_path, &meta_query),
+    );
+    let segments = segments_res
         .ok()
         .and_then(|v| v["Items"].as_array().cloned())
         .unwrap_or_default();
-    Ok(
-        json!({"url":app.media_url(&p,&path),"source":source_id,"session":response["PlaySessionId"],
-        "method":if direct {"DirectPlay"} else {"Transcode"},"tracks":tracks,"segments":segments}),
-    )
+    let meta = meta_res.ok().unwrap_or(Value::Null);
+    let chapters: Vec<Value> = meta["Chapters"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|chapter| {
+            let start = chapter["StartPositionTicks"].as_i64()? as f64 / 10_000_000.0;
+            let name = chapter["Name"].as_str().unwrap_or_default().trim();
+            Some(json!({
+                "name": name,
+                "start": start,
+            }))
+        })
+        .collect();
+    let trickplay = meta["Trickplay"]
+        .as_object()
+        .and_then(|by_source| {
+            by_source
+                .get(source_id)
+                .or_else(|| by_source.values().next())
+                .and_then(Value::as_object)
+        })
+        .and_then(|by_width| {
+            by_width
+                .values()
+                .filter_map(|info| {
+                    let width = info["Width"].as_u64()?;
+                    let height = info["Height"].as_u64()?;
+                    let tile_width = info["TileWidth"].as_u64()?;
+                    let tile_height = info["TileHeight"].as_u64()?;
+                    let thumbnail_count = info["ThumbnailCount"].as_u64()?;
+                    let interval = info["Interval"].as_u64()?;
+                    if width == 0 || height == 0 || tile_width == 0 || tile_height == 0 || interval == 0 {
+                        return None;
+                    }
+                    Some((width, height, tile_width, tile_height, thumbnail_count, interval))
+                })
+                .min_by_key(|(w, ..)| w.abs_diff(320))
+        })
+        .map(|(width, height, tile_width, tile_height, thumbnail_count, interval)| {
+            let url_template = app.media_url(
+                &p,
+                &format!("Videos/{id}/Trickplay/{width}/{{index}}.jpg?mediaSourceId={source_id}"),
+            );
+            json!({
+                "width": width,
+                "height": height,
+                "tileWidth": tile_width,
+                "tileHeight": tile_height,
+                "thumbnailCount": thumbnail_count,
+                "interval": interval,
+                "urlTemplate": url_template,
+            })
+        });
+    Ok(json!({
+        "url": app.media_url(&p, &path),
+        "source": source_id,
+        "session": response["PlaySessionId"],
+        "method": if direct { "DirectPlay" } else { "Transcode" },
+        "tracks": tracks,
+        "segments": segments,
+        "chapters": chapters,
+        "trickplay": trickplay,
+    }))
 }
 
 #[tauri::command]

@@ -1616,6 +1616,10 @@ private constructor(
         }
     }
 
+    fun setSubtitleDelayMs(delayMs: Long) {
+        mpv.setPropertyDouble("sub-delay", delayMs / 1000.0)
+    }
+
     private val surfaceHolder: SurfaceHolder.Callback =
         object : SurfaceHolder.Callback {
             /**

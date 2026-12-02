@@ -23,6 +23,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.jdtech.jellyfin.R
 import dev.jdtech.jellyfin.core.R as CoreR
+import dev.jdtech.jellyfin.presentation.connect.ConnectHeaderButton
 import dev.jdtech.jellyfin.presentation.utils.LocalOfflineMode
 
 @Composable
@@ -33,6 +34,8 @@ internal fun HomeHeader(
     onUserClick: () -> Unit,
     onCustomize: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    onConnectClick: (() -> Unit)? = null,
+    hasConnectDevices: Boolean = false,
 ) {
     Row(
         modifier = modifier.fillMaxWidth().padding(top = 6.dp, bottom = 4.dp),
@@ -80,6 +83,12 @@ internal fun HomeHeader(
             }
         }
         if (!LocalOfflineMode.current) {
+            onConnectClick?.let { connectClick ->
+                ConnectHeaderButton(
+                    hasDevices = hasConnectDevices,
+                    onClick = connectClick,
+                )
+            }
             IconButton(onClick = onSearchClick, modifier = Modifier.size(48.dp)) {
                 Icon(
                     painterResource(CoreR.drawable.ic_search),

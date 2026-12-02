@@ -1,6 +1,7 @@
 package dev.jdtech.jellyfin
 
 import android.app.Activity
+import android.content.Intent
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.tween
@@ -19,9 +20,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -50,6 +55,10 @@ import dev.jdtech.jellyfin.models.FindroidShow
 import dev.jdtech.jellyfin.navigation.navigateOrReuse
 import dev.jdtech.jellyfin.navigation.resumedAction
 import dev.jdtech.jellyfin.presentation.components.StudioNavigation
+import dev.jdtech.jellyfin.presentation.connect.ConnectMiniBar
+import dev.jdtech.jellyfin.presentation.connect.ConnectViewModel
+import dev.jdtech.jellyfin.presentation.connect.FindroidConnectSheet
+import dev.jdtech.jellyfin.presentation.connect.IncomingConnectEvent
 import dev.jdtech.jellyfin.presentation.film.CollectionScreen
 import dev.jdtech.jellyfin.presentation.film.DownloadsScreen
 import dev.jdtech.jellyfin.presentation.film.EpisodeScreen
@@ -216,6 +225,41 @@ private fun MainNavigation(
     permissionApplicable: Boolean,
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val connectViewModel: ConnectViewModel = hiltViewModel()
+    val connectSessions by connectViewModel.sessions.collectAsStateWithLifecycle()
+    val connectRefreshing by connectViewModel.isRefreshing.collectAsStateWithLifecycle()
+    var showConnectSheet by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(isOfflineMode) {
+        connectViewModel.setMonitoring(!isOfflineMode)
+    }
+
+    LaunchedEffect(connectViewModel, context) {
+        connectViewModel.incoming.collect { event ->
+            when (event) {
+                is IncomingConnectEvent.PlayItem -> {
+                    context.startActivity(
+                        Intent(context, PlayerActivity::class.java).apply {
+                            putExtra("itemId", event.itemId.toString())
+                            putExtra("itemKind", event.itemKind)
+                            putExtra("startFromBeginning", false)
+                            event.startPositionMs?.let { putExtra("startPositionMs", it) }
+                        },
+                    )
+                }
+                is IncomingConnectEvent.GeneralCommand -> {
+                    if (event.name.equals("GoHome", ignoreCase = true)) {
+                        navigator.navigateHome()
+                    } else if (event.name.equals("SendString", ignoreCase = true)) {
+                        scope.launch { searchBarState.animateToExpanded() }
+                        navigator.navigate(MediaRoute)
+                    }
+                }
+                is IncomingConnectEvent.Playstate -> Unit
+            }
+        }
+    }
 
     val navigationItems =
         when (isOfflineMode) {
@@ -263,10 +307,31 @@ private fun MainNavigation(
                 scope.launch { searchBarState.animateToExpanded() }
                 navigator.navigate(MediaRoute)
             },
+            onConnectClick = {
+                connectViewModel.refresh()
+                showConnectSheet = true
+            },
+            hasConnectDevices = connectSessions.isNotEmpty(),
             searchBarState = searchBarState,
             permissionViewModel = permissionViewModel,
             permissionApplicable = permissionApplicable,
         )
+    }
+
+    val activeRemoteSession =
+        if (!isOfflineMode) connectSessions.firstOrNull { it.nowPlaying != null } else null
+
+    val miniBar: @Composable () -> Unit = {
+        activeRemoteSession?.let { session ->
+            ConnectMiniBar(
+                session = session,
+                onOpen = {
+                    connectViewModel.refresh()
+                    showConnectSheet = true
+                },
+                onTogglePlayPause = { connectViewModel.playstate(session.id, "PlayPause") },
+            )
+        }
     }
 
     val display: @Composable () -> Unit = {
@@ -291,13 +356,43 @@ private fun MainNavigation(
     if (rail) {
         Row(Modifier.fillMaxSize()) {
             navigation()
-            Box(Modifier.weight(1f)) { display() }
+            Column(Modifier.weight(1f)) {
+                Box(Modifier.weight(1f)) { display() }
+                miniBar()
+            }
         }
     } else {
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f)) { display() }
+            miniBar()
             navigation()
         }
+    }
+
+    if (showConnectSheet) {
+        FindroidConnectSheet(
+            sessions = connectSessions,
+            isRefreshing = connectRefreshing,
+            onDismiss = { showConnectSheet = false },
+            onRefresh = { connectViewModel.refresh() },
+            onPlaystate = { id, cmd, seekMs -> connectViewModel.playstate(id, cmd, seekMs) },
+            onCommand = { id, name, args -> connectViewModel.command(id, name, args) },
+            onPullHere = { session ->
+                val item = session.nowPlaying ?: return@FindroidConnectSheet
+                if (session.supportsRemote) {
+                    connectViewModel.playstate(session.id, "Stop")
+                }
+                showConnectSheet = false
+                context.startActivity(
+                    Intent(context, PlayerActivity::class.java).apply {
+                        putExtra("itemId", item.id.toString())
+                        putExtra("itemKind", item.type)
+                        putExtra("startFromBeginning", false)
+                        putExtra("startPositionMs", session.positionMs)
+                    },
+                )
+            },
+        )
     }
 }
 
@@ -417,6 +512,8 @@ private fun EntryProviderScope<NavKey>.setupEntries(
 private fun EntryProviderScope<NavKey>.mainEntries(
     navigator: Navigator,
     onSearchClick: () -> Unit,
+    onConnectClick: () -> Unit,
+    hasConnectDevices: Boolean,
     searchBarState: SearchBarState,
     permissionViewModel: PermissionViewModel,
     permissionApplicable: Boolean,
@@ -450,6 +547,8 @@ private fun EntryProviderScope<NavKey>.mainEntries(
                 },
             onManageServers = dropUnlessResumed { navigator.navigate(ServersRoute) },
             onItemClick = resumedAction { item -> navigateToItem(navigator, item) },
+            onConnectClick = dropUnlessResumed { onConnectClick() },
+            hasConnectDevices = hasConnectDevices,
         )
     }
     entry<MediaRoute> {

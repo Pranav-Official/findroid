@@ -81,6 +81,14 @@ constructor(
     private val eventsChannel = Channel<PlayerEvents>()
     val eventsChannelFlow = eventsChannel.receiveAsFlow()
 
+    data class UpNextInfo(
+        val itemId: UUID,
+        val title: String,
+        val subtitle: String?,
+        val imageUrl: String?,
+        val countdownSeconds: Int,
+    )
+
     data class UiState(
         val currentItemTitle: String,
         val currentSegment: FindroidSegment?,
@@ -90,6 +98,8 @@ constructor(
         val fileLoaded: Boolean,
         val canChangeStreamingQuality: Boolean = false,
         val isChangingStreamingQuality: Boolean = false,
+        val subtitleDelayMs: Long = 0L,
+        val upNext: UpNextInfo? = null,
     )
 
     val streamingBitrateOverride: Int?
@@ -110,6 +120,9 @@ constructor(
     private var currentMediaItemIndex = savedStateHandle["mediaItemIndex"] ?: 0
     private var playbackPosition: Long = savedStateHandle["position"] ?: 0
     private var currentMediaItemSegments: List<FindroidSegment> = emptyList()
+    private var nextUpCandidate: UpNextInfo? = null
+    private var upNextDismissedForItem: UUID? = null
+    private var subtitleDelayMs: Long = 0L
 
     // Segments preferences
     var segmentsSkipButton: Boolean = false
@@ -197,7 +210,12 @@ constructor(
             }
     }
 
-    fun initializePlayer(itemId: UUID, itemKind: String, startFromBeginning: Boolean) {
+    fun initializePlayer(
+        itemId: UUID,
+        itemKind: String,
+        startFromBeginning: Boolean,
+        startPositionMs: Long? = null,
+    ) {
         player.addListener(this)
 
         viewModelScope.launch {
@@ -232,16 +250,76 @@ constructor(
             }
 
             val startPosition =
-                if (playbackPosition == 0L) {
-                    items.getOrNull(currentMediaItemIndex)?.playbackPosition ?: C.TIME_UNSET
-                } else {
-                    playbackPosition
+                when {
+                    startPositionMs != null && startPositionMs > 0L -> startPositionMs
+                    playbackPosition == 0L ->
+                        items.getOrNull(currentMediaItemIndex)?.playbackPosition ?: C.TIME_UNSET
+                    else -> playbackPosition
                 }
 
             player.setMediaItems(mediaItems, 0, startPosition)
             player.prepare()
             player.play()
             monitorConnection()
+        }
+    }
+
+    fun currentItemId(): UUID? =
+        player.currentMediaItem?.mediaId?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+
+    fun adjustSubtitleDelay(deltaMs: Long) {
+        subtitleDelayMs = (subtitleDelayMs + deltaMs).coerceIn(-30_000L, 30_000L)
+        (player as? MPVPlayer)?.setSubtitleDelayMs(subtitleDelayMs)
+        _uiState.update { it.copy(subtitleDelayMs = subtitleDelayMs) }
+    }
+
+    fun resetSubtitleDelay() {
+        subtitleDelayMs = 0L
+        (player as? MPVPlayer)?.setSubtitleDelayMs(0L)
+        _uiState.update { it.copy(subtitleDelayMs = 0L) }
+    }
+
+    fun isMpvBackend(): Boolean = player is MPVPlayer
+
+    fun playUpNext() {
+        if (player.hasNextMediaItem()) {
+            _uiState.update { it.copy(upNext = null) }
+            player.seekToNextMediaItem()
+            player.play()
+        }
+    }
+
+    fun dismissUpNext() {
+        upNextDismissedForItem = currentItemId()
+        _uiState.update { it.copy(upNext = null) }
+    }
+
+    fun updateUpNext() {
+        val candidate = nextUpCandidate
+        val currentId = currentItemId()
+        if (candidate == null || currentId == null || isInPictureInPictureMode || upNextDismissedForItem == currentId) {
+            if (_uiState.value.upNext != null) {
+                _uiState.update { it.copy(upNext = null) }
+            }
+            return
+        }
+        val pos = player.currentPosition
+        val duration = player.duration
+        if (duration <= 0L || pos < 0L) return
+
+        val outro =
+            currentMediaItemSegments.firstOrNull {
+                it.type == FindroidSegmentType.OUTRO && pos in it.startTicks..it.endTicks
+            }
+        val nearEnd = duration > 60_000L && (duration - pos) in 1L..25_000L
+        if (outro != null || nearEnd) {
+            val remainingSec = ((duration - pos) / 1000L).coerceIn(1L, 99L).toInt()
+            val updated = candidate.copy(countdownSeconds = remainingSec)
+            if (_uiState.value.upNext != updated) {
+                _uiState.update { it.copy(upNext = updated) }
+            }
+        } else if (_uiState.value.upNext != null) {
+            _uiState.update { it.copy(upNext = null) }
         }
     }
 
@@ -552,12 +630,14 @@ constructor(
                                 currentSegment = null,
                                 currentChapters = item.chapters,
                                 fileLoaded = false,
+                                upNext = null,
                             )
                         }
+                        nextUpCandidate = null
+                        upNextDismissedForItem = null
+                        (player as? MPVPlayer)?.setSubtitleDelayMs(subtitleDelayMs)
 
-                        if (segmentsSkipButton || segmentsAutoSkip) {
-                            getSegments(item.itemId)
-                        }
+                        getSegments(item.itemId)
 
                         if (appPreferences.getValue(appPreferences.playerTrickplay)) {
                             getTrickplay(item)
@@ -582,6 +662,28 @@ constructor(
                                 nextItem.toMediaItem(),
                             )
                         }
+
+                        val queuedNext = items.getOrNull(player.currentMediaItemIndex + 1)
+                        nextUpCandidate =
+                            queuedNext?.let { nxt ->
+                                val epSubtitle =
+                                    if (nxt.parentIndexNumber != null && nxt.indexNumber != null) {
+                                        "S${nxt.parentIndexNumber} · E${nxt.indexNumber}"
+                                    } else {
+                                        null
+                                    }
+                                val img =
+                                    nxt.serverAddress?.trimEnd('/')?.let { base ->
+                                        "$base/Items/${nxt.itemId}/Images/Primary?maxWidth=640"
+                                    }
+                                UpNextInfo(
+                                    itemId = nxt.itemId,
+                                    title = nxt.name,
+                                    subtitle = epSubtitle,
+                                    imageUrl = img,
+                                    countdownSeconds = 25,
+                                )
+                            }
 
                         Timber.tag("PlayerItems").d(items.map { it.indexNumber }.toString())
                     }

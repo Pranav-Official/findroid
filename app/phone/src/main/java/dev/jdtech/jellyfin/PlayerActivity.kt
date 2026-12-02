@@ -23,6 +23,7 @@ import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.Space
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.viewModels
 import androidx.core.view.isVisible
 import androidx.lifecycle.Lifecycle
@@ -35,11 +36,18 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.DefaultTimeBar
 import androidx.media3.ui.PlayerControlView
 import androidx.media3.ui.PlayerView
+import coil3.load
+import coil3.request.crossfade
+import coil3.request.transformations
+import coil3.transform.RoundedCornersTransformation
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import dagger.hilt.android.AndroidEntryPoint
 import dev.jdtech.jellyfin.databinding.ActivityPlayerBinding
 import dev.jdtech.jellyfin.player.local.mpv.MPVPlayer
 import dev.jdtech.jellyfin.player.local.presentation.PlayerEvents
 import dev.jdtech.jellyfin.player.local.presentation.PlayerViewModel
+import dev.jdtech.jellyfin.presentation.connect.FindroidConnectClient
+import dev.jdtech.jellyfin.presentation.connect.IncomingConnectEvent
 import dev.jdtech.jellyfin.presentation.player.PlaybackDisplay
 import dev.jdtech.jellyfin.presentation.player.QualitySelectionDialogFragment
 import dev.jdtech.jellyfin.presentation.player.SpeedSelectionDialogFragment
@@ -60,8 +68,10 @@ var isControlsLocked: Boolean = false
 class PlayerActivity : BasePlayerActivity() {
 
     @Inject lateinit var appPreferences: AppPreferences
+    @Inject lateinit var connectClient: FindroidConnectClient
 
     lateinit var binding: ActivityPlayerBinding
+    private var lastUpNextImageUrl: String? = null
     private val playbackDisplay by lazy { PlaybackDisplay(this, ::changePlaybackDisplay) }
     private var externalPlayerView: PlayerView? = null
     private var phoneControllerTimeout = 0
@@ -108,13 +118,21 @@ class PlayerActivity : BasePlayerActivity() {
         val listener =
             object : Player.Listener {
                 override fun onCues(cueGroup: CueGroup) {
-                    val useStyledView = cueGroup.cues.all(StyledSubtitleView::canStyle)
-                    styledView.isVisible = useStyledView
-                    nativeView.isVisible = !useStyledView
-                    styledView.setSubtitles(
-                        style,
-                        if (useStyledView) cueGroup.cues else emptyList(),
-                    )
+                    val delayMs = viewModel.uiState.value.subtitleDelayMs.coerceAtLeast(0L)
+                    val apply = Runnable {
+                        val useStyledView = cueGroup.cues.all(StyledSubtitleView::canStyle)
+                        styledView.isVisible = useStyledView
+                        nativeView.isVisible = !useStyledView
+                        styledView.setSubtitles(
+                            style,
+                            if (useStyledView) cueGroup.cues else emptyList(),
+                        )
+                    }
+                    if (delayMs > 0L) {
+                        handler.postDelayed(apply, delayMs)
+                    } else {
+                        apply.run()
+                    }
                 }
             }
         subtitleStyleListener = listener
@@ -133,6 +151,8 @@ class PlayerActivity : BasePlayerActivity() {
         val itemId = UUID.fromString(intent.extras!!.getString("itemId"))
         val itemKind = intent.extras!!.getString("itemKind")
         val startFromBeginning = intent.extras!!.getBoolean("startFromBeginning")
+        val startPositionMs =
+            intent.extras?.takeIf { it.containsKey("startPositionMs") }?.getLong("startPositionMs")
 
         binding = ActivityPlayerBinding.inflate(layoutInflater)
         setContentView(binding.root)
@@ -178,9 +198,13 @@ class PlayerActivity : BasePlayerActivity() {
         val qualityButton = binding.playerView.findViewById<ImageButton>(R.id.btn_quality)
         val speedButton = binding.playerView.findViewById<ImageButton>(R.id.btn_speed)
         skipSegmentButton = binding.playerView.findViewById(R.id.btn_skip_segment)
+        val connectButton = binding.playerView.findViewById<ImageButton>(R.id.btn_connect)
         val pipButton = binding.playerView.findViewById<ImageButton>(R.id.btn_pip)
         val lockButton = binding.playerView.findViewById<ImageButton>(R.id.btn_lockview)
         val unlockButton = binding.playerView.findViewById<ImageButton>(R.id.btn_unlock)
+
+        binding.btnUpNextPlay.setOnClickListener { viewModel.playUpNext() }
+        binding.btnUpNextDismiss.setOnClickListener { viewModel.dismissUpNext() }
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -195,26 +219,32 @@ class PlayerActivity : BasePlayerActivity() {
                             qualityButton.isEnabled = !isChangingStreamingQuality
                             qualityButton.imageAlpha = if (isChangingStreamingQuality) 75 else 255
 
-                            // Media segment
-                            currentSegment?.let { segment ->
-                                // Skip Button - text
-                                skipSegmentButton.text = getString(currentSkipButtonStringRes)
-                                // Skip Button - visibility
-                                skipSegmentButton.isVisible = !isInPictureInPictureMode
-                                if (skipSegmentButton.isVisible) {
-                                    skipButtonTimeoutExpired = false
-                                    handler.removeCallbacks(skipButtonTimeout)
-                                    handler.postDelayed(
-                                        skipButtonTimeout,
-                                        viewModel.segmentsSkipButtonDuration * 1000,
-                                    )
-                                }
-                                // Skip Button - onClick
-                                skipSegmentButton.setOnClickListener {
-                                    viewModel.skipSegment(segment)
-                                    skipSegmentButton.isVisible = false
-                                }
-                            } ?: run { skipSegmentButton.isVisible = false }
+                            // Media segment (suppress duplicate Skip Outro when Up Next card is active)
+                            val suppressedByUpNext =
+                                upNext != null &&
+                                    currentSegment?.type ==
+                                        dev.jdtech.jellyfin.models.FindroidSegmentType.OUTRO
+                            currentSegment
+                                ?.takeUnless { suppressedByUpNext }
+                                ?.let { segment ->
+                                    // Skip Button - text
+                                    skipSegmentButton.text = getString(currentSkipButtonStringRes)
+                                    // Skip Button - visibility
+                                    skipSegmentButton.isVisible = !isInPictureInPictureMode
+                                    if (skipSegmentButton.isVisible) {
+                                        skipButtonTimeoutExpired = false
+                                        handler.removeCallbacks(skipButtonTimeout)
+                                        handler.postDelayed(
+                                            skipButtonTimeout,
+                                            viewModel.segmentsSkipButtonDuration * 1000,
+                                        )
+                                    }
+                                    // Skip Button - onClick
+                                    skipSegmentButton.setOnClickListener {
+                                        viewModel.skipSegment(segment)
+                                        skipSegmentButton.isVisible = false
+                                    }
+                                } ?: run { skipSegmentButton.isVisible = false }
 
                             binding.playerView.setControllerVisibilityListener(
                                 PlayerView.ControllerVisibilityListener { visibility ->
@@ -224,10 +254,30 @@ class PlayerActivity : BasePlayerActivity() {
                                 },
                             )
 
-                            // Trickplay
-                            previewScrubListener?.let { it.currentTrickplay = currentTrickplay }
+                            // Trickplay & Chapters
+                            previewScrubListener?.let {
+                                it.currentTrickplay = currentTrickplay
+                                it.currentChapters = currentChapters
+                            }
 
                             playerGestureHelper?.let { it.currentTrickplay = currentTrickplay }
+
+                            // Up Next overlay
+                            val next = upNext
+                            binding.upNextCard.isVisible = next != null && !isInPictureInPictureMode
+                            if (next != null) {
+                                binding.upNextEyebrow.text = "UP NEXT · ${next.countdownSeconds}s"
+                                binding.upNextTitle.text = next.title
+                                binding.upNextSubtitle.isVisible = !next.subtitle.isNullOrBlank()
+                                binding.upNextSubtitle.text = next.subtitle.orEmpty()
+                                if (next.imageUrl != lastUpNextImageUrl) {
+                                    lastUpNextImageUrl = next.imageUrl
+                                    binding.upNextThumb.load(next.imageUrl) {
+                                        crossfade(true)
+                                        transformations(RoundedCornersTransformation(12f))
+                                    }
+                                }
+                            }
 
                             // Chapters
                             val playerControlView =
@@ -287,14 +337,64 @@ class PlayerActivity : BasePlayerActivity() {
                     }
                 }
 
-                if (
-                    appPreferences.getValue(appPreferences.playerMediaSegmentsSkipButton) ||
-                        appPreferences.getValue(appPreferences.playerMediaSegmentsAutoSkip)
-                ) {
-                    launch {
-                        while (true) {
+                launch {
+                    while (true) {
+                        if (
+                            appPreferences.getValue(appPreferences.playerMediaSegmentsSkipButton) ||
+                                appPreferences.getValue(appPreferences.playerMediaSegmentsAutoSkip)
+                        ) {
                             viewModel.updateCurrentSegment()
-                            delay(1000L)
+                        }
+                        viewModel.updateUpNext()
+                        delay(1000L)
+                    }
+                }
+
+                launch {
+                    connectClient.incoming.collect { event ->
+                        when (event) {
+                            is IncomingConnectEvent.Playstate -> {
+                                when (event.command.lowercase()) {
+                                    "pause" -> viewModel.player.pause()
+                                    "unpause" -> viewModel.player.play()
+                                    "playpause" -> {
+                                        if (viewModel.player.isPlaying) viewModel.player.pause()
+                                        else viewModel.player.play()
+                                    }
+                                    "stop" -> finishPlayback()
+                                    "seek" -> event.seekPositionMs?.let { viewModel.player.seekTo(it) }
+                                    "nexttrack" -> if (viewModel.player.hasNextMediaItem()) {
+                                        viewModel.player.seekToNextMediaItem()
+                                    }
+                                    "previoustrack" -> if (viewModel.player.hasPreviousMediaItem()) {
+                                        viewModel.player.seekToPreviousMediaItem()
+                                    }
+                                }
+                            }
+                            is IncomingConnectEvent.GeneralCommand -> {
+                                val audio = getSystemService(AUDIO_SERVICE) as AudioManager
+                                when (event.name.lowercase()) {
+                                    "togglemute" -> {
+                                        val isMuted = viewModel.player.volume == 0f
+                                        viewModel.player.volume = if (isMuted) 1f else 0f
+                                    }
+                                    "setvolume" -> {
+                                        val vol = event.arguments["Volume"]?.toIntOrNull()
+                                        if (vol != null) {
+                                            val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                                            val target = ((vol.coerceIn(0, 100) / 100f) * max).toInt()
+                                            audio.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0)
+                                        }
+                                    }
+                                    "displaymessage" -> {
+                                        val text = event.arguments["Text"] ?: event.arguments["Header"]
+                                        if (!text.isNullOrBlank()) {
+                                            Toast.makeText(this@PlayerActivity, text, Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
+                                }
+                            }
+                            is IncomingConnectEvent.PlayItem -> Unit
                         }
                     }
                 }
@@ -344,25 +444,87 @@ class PlayerActivity : BasePlayerActivity() {
                 .show(supportFragmentManager, "speedselectiondialog")
         }
 
+        connectButton.setOnClickListener { showConnectHandoffDialog() }
+
         pipButton.setOnClickListener { pictureInPicture() }
 
         // Set marker color
         val timeBar = binding.playerView.findViewById<DefaultTimeBar>(R.id.exo_progress)
         timeBar.setAdMarkerColor(Color.WHITE)
 
-        if (appPreferences.getValue(appPreferences.playerTrickplay)) {
-            val imagePreview = binding.playerView.findViewById<ImageView>(R.id.image_preview)
-            previewScrubListener = PreviewScrubListener(imagePreview, timeBar, viewModel.player)
-
-            timeBar.addListener(previewScrubListener!!)
-        }
+        val previewContainer = binding.playerView.findViewById<View>(R.id.preview_container)
+        val imagePreview = binding.playerView.findViewById<ImageView>(R.id.image_preview)
+        val previewTime = binding.playerView.findViewById<TextView>(R.id.preview_time)
+        val previewChapter = binding.playerView.findViewById<TextView>(R.id.preview_chapter)
+        previewScrubListener =
+            PreviewScrubListener(
+                previewContainer = previewContainer,
+                scrubbingPreview = imagePreview,
+                previewTime = previewTime,
+                previewChapter = previewChapter,
+                timeBarView = timeBar,
+                player = viewModel.player,
+            ).apply {
+                trickplayEnabled = appPreferences.getValue(appPreferences.playerTrickplay)
+            }
+        timeBar.addListener(previewScrubListener!!)
 
         viewModel.initializePlayer(
             itemId = itemId,
             itemKind = itemKind ?: "",
             startFromBeginning = startFromBeginning,
+            startPositionMs = startPositionMs,
         )
         hideSystemUI()
+    }
+
+    private fun showConnectHandoffDialog() {
+        lifecycleScope.launch {
+            val sessions = connectClient.refreshSessions().filter { it.supportsRemote }
+            if (isFinishing || isDestroyed) return@launch
+            if (sessions.isEmpty()) {
+                MaterialAlertDialogBuilder(this@PlayerActivity)
+                    .setTitle("Send to device")
+                    .setMessage(
+                        "No other controllable Findroid devices are online right now. Open Findroid on Linux or another device signed into the same account.",
+                    )
+                    .setPositiveButton("OK", null)
+                    .show()
+                return@launch
+            }
+            val labels =
+                sessions.map { s ->
+                    if (s.nowPlaying != null) "${s.deviceName} · ${s.client} (Playing)"
+                    else "${s.deviceName} · ${s.client}"
+                }.toTypedArray()
+            MaterialAlertDialogBuilder(this@PlayerActivity)
+                .setTitle("Send playback to device")
+                .setItems(labels) { _, which ->
+                    val target = sessions[which]
+                    val currentId = viewModel.currentItemId() ?: return@setItems
+                    val posMs = viewModel.player.currentPosition.coerceAtLeast(0L)
+                    lifecycleScope.launch {
+                        val ok = connectClient.handoffPlayback(target.id, currentId, posMs)
+                        if (ok) {
+                            Toast.makeText(
+                                this@PlayerActivity,
+                                "Sent to ${target.deviceName}",
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                            viewModel.player.pause()
+                            finishPlayback()
+                        } else {
+                            Toast.makeText(
+                                this@PlayerActivity,
+                                "Could not hand off to ${target.deviceName}",
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    }
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
     }
 
     override fun onResume() {
@@ -445,11 +607,14 @@ class PlayerActivity : BasePlayerActivity() {
         val itemId = UUID.fromString(intent.extras!!.getString("itemId"))
         val itemKind = intent.extras!!.getString("itemKind")
         val startFromBeginning = intent.extras!!.getBoolean("startFromBeginning")
+        val startPositionMs =
+            intent.extras?.takeIf { it.containsKey("startPositionMs") }?.getLong("startPositionMs")
 
         viewModel.initializePlayer(
             itemId = itemId,
             itemKind = itemKind ?: "",
             startFromBeginning = startFromBeginning,
+            startPositionMs = startPositionMs,
         )
     }
 
@@ -547,6 +712,7 @@ class PlayerActivity : BasePlayerActivity() {
                 playbackDisplay.stop()
                 binding.playerView.useController = false
                 skipSegmentButton.isVisible = false
+                binding.upNextCard.isVisible = false
 
                 wasZoom = playerGestureHelper?.isZoomEnabled == true
                 playerGestureHelper?.updateZoomMode(false)

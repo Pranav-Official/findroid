@@ -20,6 +20,7 @@ pub struct App {
     pub config: Arc<Mutex<Config>>,
     pub fullscreen_guard: Arc<Mutex<Instant>>,
     pub gamepad: crate::gamepad::GamepadRuntime,
+    pub connect_notify: Arc<tokio::sync::Notify>,
     pub quick: Arc<Mutex<std::collections::HashMap<String, QuickConnect>>>,
     pub transfers: Arc<Mutex<std::collections::HashMap<String, Transfer>>>,
 }

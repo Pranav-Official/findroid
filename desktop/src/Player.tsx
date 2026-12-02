@@ -1,25 +1,32 @@
 import { useEffect, useRef, useState } from 'react';
+import { listen } from '@tauri-apps/api/event';
 import type Hls from 'hls.js';
 import {
   ArrowLeft,
   Captions,
+  Cast,
   FastForward,
   Maximize,
+  Minus,
   Pause,
   Play,
+  Plus,
   Rewind,
+  RotateCcw,
   Settings2,
   SkipForward,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import { captionCss } from './Settings';
 import { FittedTitle } from './FittedTitle';
 import { Timeline } from './Timeline';
-import { ChoiceList, StateMessage } from './Theater';
+import { Artwork, ChoiceList, StateMessage } from './Theater';
 import { GamepadBar, type ControlHint } from './GamepadBar';
 import { useGamepadAction } from './gamepad';
 import { focusTarget, isBackKey } from './focus';
+import type { LocalPlaybackSnapshot } from './ConnectSheet';
 import {
   call,
   episode,
@@ -29,6 +36,8 @@ import {
   resumeAt,
   seconds,
   type ControllerStyle,
+  type IncomingCommand,
+  type IncomingPlaystate,
   type Item,
   type Preferences,
   type Stream,
@@ -38,9 +47,30 @@ export interface Playing {
   item: Item;
   offline?: boolean;
   start?: boolean;
+  position?: number;
+  audio?: number;
+  subtitle?: number;
   next?: Item;
 }
 type Option = 'Quality' | 'Audio' | 'Subtitles' | 'Speed';
+
+const originalCueTimes = new WeakMap<TextTrackCue, { start: number; end: number }>();
+
+function applyCueOffset(track: TextTrack, offsetSeconds: number) {
+  const cues = track.cues;
+  if (!cues) return;
+  for (const cue of Array.from(cues)) {
+    let orig = originalCueTimes.get(cue);
+    if (!orig) {
+      orig = { start: cue.startTime, end: cue.endTime };
+      originalCueTimes.set(cue, orig);
+    }
+    const nextStart = Math.max(0, orig.start + offsetSeconds);
+    const nextEnd = Math.max(nextStart + 0.05, orig.end + offsetSeconds);
+    if (Math.abs(cue.startTime - nextStart) > 0.001) cue.startTime = nextStart;
+    if (Math.abs(cue.endTime - nextEnd) > 0.001) cue.endTime = nextEnd;
+  }
+}
 
 export function Player({
   playing,
@@ -49,6 +79,8 @@ export function Player({
   next,
   fullscreen,
   gamepadBar,
+  onOpenConnect,
+  hasConnectDevices = false,
 }: {
   playing: Playing;
   preferences: Preferences;
@@ -56,18 +88,26 @@ export function Player({
   next: (item: Item) => void;
   fullscreen: () => void;
   gamepadBar?: { show: boolean; style: ControllerStyle };
+  onOpenConnect?: (snapshot: LocalPlaybackSnapshot) => void;
+  hasConnectDevices?: boolean;
 }) {
   const { item, offline } = playing;
   const video = useRef<HTMLVideoElement>(null);
   const player = useRef<HTMLElement>(null);
-  const position = useRef(playing.start ? 0 : resumeAt(item));
+  const position = useRef(
+    playing.position != null ? playing.position : playing.start ? 0 : resumeAt(item),
+  );
   const wantPlay = useRef(true);
   const ready = useRef(false);
   const [stream, setStream] = useState<Stream>();
   const [selectedQuality, setQuality] = useState(preferences.quality);
-  const [audio, setAudio] = useState<number>();
-  const [subtitle, setSubtitle] = useState<number>();
+  const [audio, setAudio] = useState<number | undefined>(playing.audio);
+  const [subtitle, setSubtitle] = useState<number | undefined>(playing.subtitle);
   const [burn, setBurn] = useState<number>();
+  const [subtitleOffset, setSubtitleOffset] = useState(0);
+  const [syncBadge, setSyncBadge] = useState('');
+  const syncBadgeTimer = useRef<number>(0);
+  const [upNextDismissed, setUpNextDismissed] = useState(false);
   const [fallback, setFallback] = useState<'stream' | 'compatible'>();
   const [retry, setRetry] = useState(0);
   const [speed, setSpeed] = useState(1);
@@ -277,12 +317,14 @@ export function Player({
       setText('');
       return;
     }
-    const update = () =>
+    const update = () => {
+      applyCueOffset(track, subtitleOffset);
       setText(
         Array.from(track.activeCues ?? [])
           .map((cue) => ('text' in cue ? String(cue.text).replace(/<[^>]*>/g, '') : ''))
           .join('\n'),
       );
+    };
     const trackElement = el.querySelector('track');
     trackElement?.addEventListener('load', update);
     track.addEventListener('cuechange', update);
@@ -292,7 +334,113 @@ export function Player({
       trackElement?.removeEventListener('load', update);
       track.removeEventListener('cuechange', update);
     };
-  }, [stream, subtitle, nativeSelected, nativeTracks.length]);
+  }, [stream, subtitle, nativeSelected, nativeTracks.length, subtitleOffset]);
+
+  function nudgeSubtitleOffset(delta: number) {
+    setSubtitleOffset((prev) => {
+      const nextOffset = Math.max(-5, Math.min(5, Math.round((prev + delta) * 100) / 100));
+      clearTimeout(syncBadgeTimer.current);
+      setSyncBadge(
+        `Subtitles ${nextOffset >= 0 ? '+' : ''}${nextOffset.toFixed(2)}s`,
+      );
+      syncBadgeTimer.current = window.setTimeout(() => setSyncBadge(''), 2000);
+      return nextOffset;
+    });
+  }
+
+  useEffect(() => () => clearTimeout(syncBadgeTimer.current), []);
+
+  useEffect(() => {
+    let live = true;
+    let unPlaystate: (() => void) | undefined;
+    let unCommand: (() => void) | undefined;
+
+    void listen<IncomingPlaystate>('connect:playstate', (event) => {
+      if (!live) return;
+      const el = video.current;
+      if (!el) return;
+      wake();
+      switch (event.payload.command) {
+        case 'PlayPause':
+          if (el.paused) void el.play().catch(() => {});
+          else el.pause();
+          break;
+        case 'Pause':
+          el.pause();
+          break;
+        case 'Unpause':
+          void el.play().catch(() => {});
+          break;
+        case 'Stop':
+          void exitPlayer();
+          break;
+        case 'Seek':
+          if (event.payload.seek_position_ticks != null) {
+            seek(seconds(event.payload.seek_position_ticks));
+          }
+          break;
+        case 'NextTrack':
+          if (playing.next) next(playing.next);
+          break;
+      }
+    }).then((unsub) => {
+      if (live) unPlaystate = unsub;
+      else unsub();
+    });
+
+    void listen<IncomingCommand>('connect:command', (event) => {
+      if (!live) return;
+      const el = video.current;
+      if (!el) return;
+      const args = event.payload.arguments ?? {};
+      switch (event.payload.name) {
+        case 'SetVolume': {
+          const raw = Number(args.Volume);
+          if (Number.isFinite(raw)) {
+            const level = Math.max(0, Math.min(1, raw / 100));
+            setVolume(level);
+            setMuted(level === 0);
+            el.volume = level;
+            el.muted = level === 0;
+            wake();
+          }
+          break;
+        }
+        case 'ToggleMute': {
+          const nextMuted = !el.muted;
+          setMuted(nextMuted);
+          el.muted = nextMuted;
+          wake();
+          break;
+        }
+        case 'SetAudioStreamIndex': {
+          const idx = Number(args.Index);
+          if (Number.isFinite(idx)) setAudio(idx < 0 ? undefined : idx);
+          break;
+        }
+        case 'SetSubtitleStreamIndex': {
+          const idx = Number(args.Index);
+          if (Number.isFinite(idx)) {
+            if (idx < 0) selectSubtitle();
+            else {
+              const target = stream?.tracks.find((t) => t.kind === 'subtitle' && t.index === idx);
+              selectSubtitle(idx, !target?.url);
+            }
+          }
+          break;
+        }
+      }
+    }).then((unsub) => {
+      if (live) unCommand = unsub;
+      else unsub();
+    });
+
+    return () => {
+      live = false;
+      unPlaystate?.();
+      unCommand?.();
+    };
+  }, [playing.next, stream]);
 
   useEffect(() => {
     focusTarget('player-toggle');
@@ -356,6 +504,15 @@ export function Player({
   useEffect(() => {
     if (preferences.skip_intro && segment?.Type === 'Intro') seek(seconds(segment.EndTicks));
   }, [segment, preferences.skip_intro]);
+
+  const remainingSeconds = duration > 0 ? Math.max(0, Math.ceil(duration - mediaTime)) : 0;
+  const showUpNext =
+    !!playing.next &&
+    !upNextDismissed &&
+    !options &&
+    !error &&
+    !loading &&
+    (segment?.Type === 'Outro' || (duration > 40 && mediaTime > 5 && remainingSeconds <= 25));
 
   const shown = controls || scrubbing || paused || loading || !!options || !!error || !!segment;
   useEffect(() => {
@@ -467,6 +624,9 @@ export function Player({
         } else if (e.key === 'MediaTrackNext' && playing.next) {
           e.preventDefault();
           next(playing.next);
+        } else if (!options && (e.key === '[' || e.key === ']')) {
+          e.preventDefault();
+          nudgeSubtitleOffset(e.key === ']' ? 0.25 : -0.25);
         }
       }}
     >
@@ -505,10 +665,35 @@ export function Player({
               <FittedTitle text={item.Name} as="strong" lines={1} />
               <small>{episode(item)}</small>
             </div>
-            <button className="icon-button tail" aria-label="Toggle fullscreen" onClick={fullscreen}>
-              <Maximize />
-            </button>
+            <div className="player-top-actions tail" data-focus-row>
+              {!offline && onOpenConnect && (
+                <button
+                  className="icon-button connect-trigger"
+                  aria-label="Send to another device"
+                  title="Findroid Connect"
+                  onClick={() =>
+                    onOpenConnect({
+                      item,
+                      position: position.current,
+                      audio,
+                      subtitle: subtitle ?? burn,
+                    })
+                  }
+                >
+                  <Cast />
+                  {hasConnectDevices && <span className="connect-dot" aria-hidden="true" />}
+                </button>
+              )}
+              <button className="icon-button" aria-label="Toggle fullscreen" onClick={fullscreen}>
+                <Maximize />
+              </button>
+            </div>
           </div>
+          {syncBadge && (
+            <div className="subtitle-sync-toast" role="status">
+              {syncBadge}
+            </div>
+          )}
           <div className="player-center">
             {loading && !error && <p className="player-status">Opening video…</p>}
             {error && (
@@ -524,9 +709,9 @@ export function Player({
             )}
           </div>
           <div className="player-bottom">
-            {((segment && !options) || (gamepadBar?.show && !options)) && (
+            {(((segment && !(showUpNext && segment.Type === 'Outro')) && !options) || (gamepadBar?.show && !options)) && (
               <div className="player-bottom-meta">
-                {segment && !options ? (
+                {segment && !(showUpNext && segment.Type === 'Outro') && !options ? (
                   <button className="pill secondary segment" onClick={() => seek(seconds(segment.EndTicks))}>
                     Skip {segment.Type.toLowerCase()}
                     <SkipForward />
@@ -543,6 +728,8 @@ export function Player({
               position={mediaTime}
               duration={duration}
               seek={seek}
+              chapters={stream?.chapters}
+              trickplay={stream?.trickplay}
               onScrubbingChange={(active) => {
                 setScrubbing(active);
                 wake();
@@ -643,6 +830,33 @@ export function Player({
           </div>
         </>
       )}
+      {showUpNext && playing.next && (
+        <aside className={'up-next-card' + (shown ? ' controls-shown' : '')} aria-label="Up next">
+          <div className="up-next-thumb">
+            <Artwork src={playing.next.Frame || playing.next.Backdrop || playing.next.Poster} />
+          </div>
+          <div className="up-next-copy">
+            <span className="up-next-eyebrow">
+              Up next{remainingSeconds > 0 ? ` · ${remainingSeconds}s` : ''}
+            </span>
+            <strong>{playing.next.Name}</strong>
+            {episode(playing.next) && <small>{episode(playing.next)}</small>}
+            <div className="up-next-actions" data-focus-row>
+              <button className="pill primary" onClick={() => next(playing.next!)}>
+                <Play fill="currentColor" />
+                Play now
+              </button>
+              <button
+                className="icon-button"
+                aria-label="Hide up next"
+                onClick={() => setUpNextDismissed(true)}
+              >
+                <X />
+              </button>
+            </div>
+          </div>
+        </aside>
+      )}
       {options && (
         <div className="option-scrim" data-focus-scope="active">
           <section className="option-panel" aria-label={options}>
@@ -703,6 +917,41 @@ export function Player({
             )}
             {options === 'Subtitles' && (
               <div className="option-items">
+                <div className="subtitle-sync-row">
+                  <div>
+                    <strong>Timing offset</strong>
+                    <small>Nudge with [ and ] during playback</small>
+                  </div>
+                  <div className="subtitle-sync-controls" data-focus-row>
+                    <button
+                      className="icon-button"
+                      aria-label="Earlier by 0.25 seconds"
+                      onClick={() => nudgeSubtitleOffset(-0.25)}
+                    >
+                      <Minus />
+                    </button>
+                    <span className="subtitle-sync-value">
+                      {subtitleOffset >= 0 ? '+' : ''}
+                      {subtitleOffset.toFixed(2)}s
+                    </span>
+                    <button
+                      className="icon-button"
+                      aria-label="Later by 0.25 seconds"
+                      onClick={() => nudgeSubtitleOffset(0.25)}
+                    >
+                      <Plus />
+                    </button>
+                    {subtitleOffset !== 0 && (
+                      <button
+                        className="icon-button"
+                        aria-label="Reset subtitle offset"
+                        onClick={() => setSubtitleOffset(0)}
+                      >
+                        <RotateCcw />
+                      </button>
+                    )}
+                  </div>
+                </div>
                 <button
                   className="choice"
                   aria-pressed={subtitle == null && burn == null && nativeSelected == null}

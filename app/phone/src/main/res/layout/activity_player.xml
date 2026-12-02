@@ -185,4 +185,104 @@
         android:alpha="0"
         android:src="@drawable/transparent_circle"
         tools:ignore="ContentDescription" />
+
+    <LinearLayout
+        android:id="@+id/up_next_card"
+        android:layout_width="320dp"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|end"
+        android:layout_marginEnd="24dp"
+        android:layout_marginBottom="84dp"
+        android:background="@drawable/studio_up_next_card"
+        android:elevation="12dp"
+        android:orientation="vertical"
+        android:padding="14dp"
+        android:visibility="gone"
+        tools:visibility="visible">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/up_next_eyebrow"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:letterSpacing="0.08"
+                android:textColor="@color/studio_player_lime"
+                android:textSize="11sp"
+                android:textStyle="bold"
+                tools:text="UP NEXT · 14s" />
+
+            <ImageButton
+                android:id="@+id/btn_up_next_dismiss"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:background="@drawable/transparent_circle_background"
+                android:contentDescription="Dismiss Up Next"
+                android:padding="6dp"
+                android:src="@drawable/ic_x"
+                app:tint="@color/studio_player_ivory" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:id="@+id/up_next_thumb"
+                android:layout_width="104dp"
+                android:layout_height="58dp"
+                android:layout_marginEnd="12dp"
+                android:background="#2B203A"
+                android:contentDescription="Next episode thumbnail"
+                android:scaleType="centerCrop" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/up_next_title"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:fontFamily="@font/bricolage_grotesque_bold"
+                    android:maxLines="2"
+                    android:textColor="@color/studio_player_ivory"
+                    android:textSize="15sp"
+                    tools:text="The Next Episode" />
+
+                <TextView
+                    android:id="@+id/up_next_subtitle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textColor="#CEC3DB"
+                    android:textSize="12sp"
+                    tools:text="S1 · E4" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <Button
+            android:id="@+id/btn_up_next_play"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:layout_marginTop="12dp"
+            android:backgroundTint="@color/studio_player_lime"
+            android:text="Play next"
+            android:textAllCaps="false"
+            android:textColor="@color/studio_player_ink"
+            android:textStyle="bold" />
+    </LinearLayout>
 </FrameLayout>
