@@ -9,7 +9,14 @@ use serde_json::{json, Value};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, State};
 use tokio::sync::Notify;
-use tokio_tungstenite::{connect_async, tungstenite::Message};
+use tokio_tungstenite::{
+    connect_async,
+    tungstenite::{
+        client::IntoClientRequest,
+        http::header::{HeaderValue, AUTHORIZATION},
+        Message,
+    },
+};
 
 const FIELDS: &str = "Overview,Genres,ProductionYear,OfficialRating,CommunityRating,MediaSources,People,ChildCount,ParentId,SeriesId,SeriesPrimaryImageTag,ParentBackdropItemId,ParentBackdropImageTags,ProviderIds";
 
@@ -168,7 +175,6 @@ pub fn spawn(handle: AppHandle, app: App, notify: std::sync::Arc<Notify>) {
                 notify.notified().await;
                 continue;
             };
-            register_capabilities(&app, &profile).await;
             let Ok(ws_url) = websocket_url(&profile.server, &profile.token, &app.device) else {
                 tokio::select! {
                     _ = tokio::time::sleep(Duration::from_secs(15)) => {}
@@ -176,19 +182,32 @@ pub fn spawn(handle: AppHandle, app: App, notify: std::sync::Arc<Notify>) {
                 }
                 continue;
             };
+            let Ok(mut ws_req) = ws_url.as_str().into_client_request() else {
+                tokio::select! {
+                    _ = tokio::time::sleep(Duration::from_secs(15)) => {}
+                    _ = notify.notified() => {}
+                }
+                continue;
+            };
+            if let Ok(auth_val) = HeaderValue::from_str(&app.auth(Some(&profile.token))) {
+                ws_req.headers_mut().insert(AUTHORIZATION, auth_val);
+            }
 
             let connected = tokio::select! {
-                res = connect_async(&ws_url) => Some(res),
+                res = connect_async(ws_req) => Some(res),
                 _ = notify.notified() => None,
             };
 
             let Some(Ok((ws_stream, _))) = connected else {
                 tokio::select! {
-                    _ = tokio::time::sleep(Duration::from_secs(8)) => {}
+                    _ = tokio::time::sleep(Duration::from_secs(6)) => {}
                     _ = notify.notified() => {}
                 }
                 continue;
             };
+
+            // Register capabilities after the WebSocket is attached so Jellyfin marks SupportsRemoteControl=true.
+            register_capabilities(&app, &profile).await;
 
             let (mut write, mut read) = ws_stream.split();
             let mut keepalive = tokio::time::interval(Duration::from_secs(25));
@@ -211,6 +230,10 @@ pub fn spawn(handle: AppHandle, app: App, notify: std::sync::Arc<Notify>) {
                     frame = read.next() => {
                         match frame {
                             Some(Ok(Message::Text(text))) => {
+                                if text.contains("\"ForceKeepAlive\"") {
+                                    let reply = json!({"MessageType": "KeepAlive"}).to_string();
+                                    let _ = write.send(Message::Text(reply.into())).await;
+                                }
                                 handle_socket_message(&handle, &app, &profile, text.as_str()).await;
                             }
                             Some(Ok(Message::Ping(bytes))) => {
@@ -288,14 +311,42 @@ fn parse_sessions(app: &App, profile: &Profile, raw: Value) -> Vec<RemoteSession
 #[tauri::command]
 pub async fn connect_devices(app: State<'_, App>) -> Result<Vec<RemoteSession>> {
     let profile = app.profile()?;
-    let data = app
+    let controllable = app
         .get(
             &profile,
             "Sessions",
             &[("ControllableByUserId", profile.user_id.as_str())],
         )
         .await?;
-    Ok(parse_sessions(&app, &profile, data))
+    let mut sessions = parse_sessions(&app, &profile, controllable);
+    // Also surface any active same-user sessions that are currently playing even if they don't expose remote control.
+    if let Ok(active) = app
+        .get(&profile, "Sessions", &[("ActiveWithinSeconds", "120")])
+        .await
+    {
+        if let Some(arr) = active.as_array() {
+            let own_playing: Vec<Value> = arr
+                .iter()
+                .filter(|entry| {
+                    entry["UserId"].as_str() == Some(profile.user_id.as_str())
+                        && entry["NowPlayingItem"].is_object()
+                })
+                .cloned()
+                .collect();
+            for extra in parse_sessions(&app, &profile, Value::Array(own_playing)) {
+                if !sessions.iter().any(|s| s.id == extra.id) {
+                    sessions.push(extra);
+                }
+            }
+            sessions.sort_by(|a, b| {
+                b.now_playing
+                    .is_some()
+                    .cmp(&a.now_playing.is_some())
+                    .then_with(|| a.device_name.cmp(&b.device_name))
+            });
+        }
+    }
+    Ok(sessions)
 }
 
 #[tauri::command]

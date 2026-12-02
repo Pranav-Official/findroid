@@ -171,7 +171,6 @@ constructor(
         activeSocket = null
         keepAliveJob?.cancel()
 
-        registerCapabilities(a)
         val wsBase =
             when {
                 a.baseUrl.startsWith("https://") -> "wss://" + a.baseUrl.removePrefix("https://")
@@ -182,12 +181,17 @@ constructor(
         val encodedDev = URLEncoder.encode(a.deviceId, "UTF-8")
         val wsUrl = "$wsBase/socket?api_key=$encodedToken&deviceId=$encodedDev"
 
-        val request = Request.Builder().url(wsUrl).build()
+        val request =
+            Request.Builder()
+                .url(wsUrl)
+                .header("Authorization", a.authHeader)
+                .build()
         val socket =
             http.newWebSocket(
                 request,
                 object : WebSocketListener() {
                     override fun onOpen(webSocket: WebSocket, response: Response) {
+                        scope.launch { registerCapabilities(a) }
                         keepAliveJob?.cancel()
                         keepAliveJob =
                             scope.launch {
@@ -199,6 +203,9 @@ constructor(
                     }
 
                     override fun onMessage(webSocket: WebSocket, text: String) {
+                        if (text.contains("\"ForceKeepAlive\"")) {
+                            webSocket.send("""{"MessageType":"KeepAlive"}""")
+                        }
                         scope.launch { handleMessage(text) }
                     }
 
@@ -233,11 +240,12 @@ constructor(
                     "SupportedCommands",
                     JSONArray(
                         listOf(
-                            "PlayState",
                             "SetVolume",
                             "ToggleMute",
                             "SendString",
                             "DisplayMessage",
+                            "GoHome",
+                            "Back",
                         ),
                     ),
                 )
@@ -330,7 +338,7 @@ constructor(
                     .header("Authorization", a.authHeader)
                     .get()
                     .build()
-            val list =
+            val controllable =
                 runCatching {
                     http.newCall(req).execute().use { resp ->
                         if (!resp.isSuccessful) return@use emptyList()
@@ -338,8 +346,41 @@ constructor(
                     }
                 }
                     .getOrDefault(emptyList())
-            _sessions.value = list
-            list
+            val merged = controllable.toMutableList()
+            // Also surface same-user active playing sessions (e.g., for Pull here) even if remote control is off
+            val activeReq =
+                Request.Builder()
+                    .url("${a.baseUrl}/Sessions?ActiveWithinSeconds=120")
+                    .header("Authorization", a.authHeader)
+                    .get()
+                    .build()
+            runCatching {
+                http.newCall(activeReq).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use
+                    val rawArr = JSONArray(resp.body.string())
+                    val ownPlaying = JSONArray()
+                    val uidStr = a.userId.toString().replace("-", "")
+                    for (i in 0 until rawArr.length()) {
+                        val entry = rawArr.optJSONObject(i) ?: continue
+                        val entryUid = entry.optString("UserId").replace("-", "")
+                        if (entryUid.equals(uidStr, ignoreCase = true) && entry.optJSONObject("NowPlayingItem") != null) {
+                            ownPlaying.put(entry)
+                        }
+                    }
+                    for (extra in parseSessions(ownPlaying, a)) {
+                        if (merged.none { it.id == extra.id }) {
+                            merged += extra
+                        }
+                    }
+                }
+            }
+            val sorted =
+                merged.sortedWith(
+                    compareByDescending<RemoteSession> { it.nowPlaying != null }
+                        .thenBy { it.deviceName },
+                )
+            _sessions.value = sorted
+            sorted
         }
 
     private fun parseSessions(array: JSONArray, a: AuthSnapshot): List<RemoteSession> {

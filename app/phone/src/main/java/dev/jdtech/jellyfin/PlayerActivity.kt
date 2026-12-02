@@ -154,6 +154,10 @@ class PlayerActivity : BasePlayerActivity() {
         val startPositionMs =
             intent.extras?.takeIf { it.containsKey("startPositionMs") }?.getLong("startPositionMs")
 
+        if (!appPreferences.getValue(appPreferences.offlineMode)) {
+            connectClient.startMonitoring()
+        }
+
         binding = ActivityPlayerBinding.inflate(layoutInflater)
         setContentView(binding.root)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
