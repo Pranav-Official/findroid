@@ -3007,6 +3007,34 @@ select {
   text-transform: uppercase;
   color: var(--dim);
 }
+.pair-host-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.pair-host-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.42rem 0.78rem;
+  border-radius: 999px;
+  background: var(--deep);
+  border: 1px solid var(--line);
+  color: var(--ivory);
+  font-size: 0.8rem;
+}
+.pair-host-pill span {
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+.pair-host-pill.is-active {
+  background: #d8f9651c;
+  border-color: var(--lime);
+  color: var(--lime);
+}
+.pair-host-pill.is-active span {
+  color: var(--ivory);
+}
 .pair-sync-item {
   display: flex;
   align-items: flex-start;

@@ -251,6 +251,11 @@ export const subtitlePresets: Record<string, SubtitleStyle> = {
   Amber: { ...subtitleDefaults, color: '#ffcb66', background_opacity: 0, width: 2 },
 };
 
+export interface HostOption {
+  label: string;
+  host: string;
+}
+
 export interface PairingQr {
   svg: string;
   code: string;
@@ -260,4 +265,6 @@ export interface PairingQr {
   has_seerr: boolean;
   seerr_user?: string | null;
   seerr_url?: string | null;
+  active_host?: string | null;
+  suggested_hosts: HostOption[];
 }

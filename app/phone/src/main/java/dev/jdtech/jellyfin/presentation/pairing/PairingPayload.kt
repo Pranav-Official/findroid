@@ -62,6 +62,16 @@ object PairingParser {
         require(url.startsWith("http://") || url.startsWith("https://")) {
             "Invalid Jellyfin server URL."
         }
+        val host =
+            runCatching { java.net.URI(url).host.orEmpty() }.getOrDefault("").trim('[', ']')
+        require(
+            !host.equals("localhost", ignoreCase = true) &&
+                host != "127.0.0.1" &&
+                host != "::1" &&
+                host != "0.0.0.0",
+        ) {
+            "This QR code points to localhost. Choose your Home Wi-Fi or Tailscale address in Findroid Desktop and scan again."
+        }
         val uidStr = normalizeUuid(j.optString("uid").trim())
         val userId =
             runCatching { UUID.fromString(uidStr) }.getOrNull()

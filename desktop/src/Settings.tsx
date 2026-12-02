@@ -113,10 +113,12 @@ export function Settings({
     };
   }, [pairing]);
 
-  async function openPairingQr() {
+  async function openPairingQr(hostOverride?: string) {
     setPairingBusy(true);
     try {
-      const qr = await call<PairingQr>('create_pairing_qr');
+      const qr = await call<PairingQr>('create_pairing_qr', {
+        hostOverride: hostOverride ?? null,
+      });
       setPairing(qr);
     } catch (e) {
       notify(message(e));
@@ -642,6 +644,26 @@ export function Settings({
                 </span>
               </div>
               <div className="pair-details">
+                {pairing.suggested_hosts.length > 0 && (
+                  <div className="pair-sync-group">
+                    <span className="pair-sync-label">Address for phone</span>
+                    <div className="pair-host-pills" data-focus-row>
+                      {pairing.suggested_hosts.map((opt) => (
+                        <button
+                          key={opt.host}
+                          className={
+                            'pair-host-pill' + (pairing.active_host === opt.host ? ' is-active' : '')
+                          }
+                          disabled={pairingBusy}
+                          onClick={() => void openPairingQr(opt.host)}
+                        >
+                          <strong>{opt.label}</strong>
+                          <span>{opt.host}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 <div className="pair-sync-group">
                   <span className="pair-sync-label">Included in this code</span>
                   <div className="pair-sync-item is-ready">
