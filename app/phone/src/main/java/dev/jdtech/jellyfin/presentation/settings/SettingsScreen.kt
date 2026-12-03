@@ -51,7 +51,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.jdtech.jellyfin.R
 import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.presentation.pairing.QrPairSheet
+import dev.jdtech.jellyfin.presentation.settings.components.ColorThemePickerCard
 import dev.jdtech.jellyfin.presentation.settings.components.SettingsGroupCard
+import dev.jdtech.jellyfin.presentation.theme.AppColorTheme
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.presentation.theme.spacings
 import dev.jdtech.jellyfin.presentation.utils.plus
@@ -134,7 +136,10 @@ fun SettingsScreen(
         title = indexes.last(),
         state = state,
         showPairCard = indexes.size == 1,
+        showColorThemePicker =
+            indexes.size == 1 || indexes.lastOrNull() == SettingsR.string.settings_category_interface,
         onPairQrClick = { showQrPair = true },
+        onSelectColorTheme = { theme -> viewModel.setColorTheme(theme.id) },
         onAction = { action ->
             when (action) {
                 is SettingsAction.OnBackClick -> navigateBack()
@@ -168,7 +173,9 @@ private fun SettingsScreenLayout(
     @StringRes title: Int,
     state: SettingsState,
     showPairCard: Boolean = false,
+    showColorThemePicker: Boolean = false,
     onPairQrClick: () -> Unit = {},
+    onSelectColorTheme: (AppColorTheme) -> Unit = {},
     onAction: (SettingsAction) -> Unit,
 ) {
     val contentPadding = PaddingValues(all = MaterialTheme.spacings.default)
@@ -257,6 +264,15 @@ private fun SettingsScreenLayout(
                             }
                         }
                     }
+                }
+            }
+            if (showColorThemePicker) {
+                item(key = "color_theme_picker") {
+                    ColorThemePickerCard(
+                        selectedThemeId = state.colorTheme,
+                        onSelectTheme = onSelectColorTheme,
+                        modifier = Modifier.widthIn(max = 640.dp),
+                    )
                 }
             }
             items(state.preferenceGroups) { group ->

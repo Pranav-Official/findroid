@@ -98,6 +98,7 @@ export interface Preferences {
   quality: number;
   skip_intro: boolean;
   ui_scale: number;
+  color_theme?: ColorThemeId;
   gamepad_enabled: boolean;
   gamepad_prompts: ControllerPromptPreference;
   gamepad_hints: boolean;
@@ -268,3 +269,134 @@ export interface PairingQr {
   active_host?: string | null;
   suggested_hosts: HostOption[];
 }
+
+export type ColorThemeId =
+  | 'findroid'
+  | 'netflix'
+  | 'hulu'
+  | 'crunchyroll'
+  | 'prime'
+  | 'disney'
+  | 'max'
+  | 'appletv'
+  | 'mubi'
+  | 'sakura';
+
+export interface ColorThemeOption {
+  id: ColorThemeId;
+  name: string;
+  tagline: string;
+  bg: string;
+  surface: string;
+  accent: string;
+  onAccent: string;
+  secondary: string;
+}
+
+export const defaultColorTheme: ColorThemeId = 'findroid';
+
+export const colorThemes: readonly ColorThemeOption[] = [
+  {
+    id: 'findroid',
+    name: 'Findroid',
+    tagline: 'Studio plum & electric lime',
+    bg: '#151022',
+    surface: '#21192e',
+    accent: '#d8f965',
+    onAccent: '#151022',
+    secondary: '#ff9787',
+  },
+  {
+    id: 'netflix',
+    name: 'Netflix',
+    tagline: 'Obsidian carbon & cinema scarlet',
+    bg: '#0d0d0f',
+    surface: '#19191d',
+    accent: '#e50914',
+    onAccent: '#ffffff',
+    secondary: '#ff6b6b',
+  },
+  {
+    id: 'hulu',
+    name: 'Hulu',
+    tagline: 'Deep slate & electric green',
+    bg: '#0b1214',
+    surface: '#132024',
+    accent: '#1ce783',
+    onAccent: '#06130d',
+    secondary: '#7cf2b8',
+  },
+  {
+    id: 'crunchyroll',
+    name: 'Crunchyroll',
+    tagline: 'Warm ink & anime tangerine',
+    bg: '#121014',
+    surface: '#1f1b22',
+    accent: '#f47521',
+    onAccent: '#160b03',
+    secondary: '#ffb347',
+  },
+  {
+    id: 'prime',
+    name: 'Prime Cinema',
+    tagline: 'Midnight navy & ice cyan',
+    bg: '#0b131e',
+    surface: '#142133',
+    accent: '#00a8e1',
+    onAccent: '#03131c',
+    secondary: '#6dd5fa',
+  },
+  {
+    id: 'disney',
+    name: 'Disney+ Starlight',
+    tagline: 'Deep sapphire & celestial blue',
+    bg: '#0b1024',
+    surface: '#141d3d',
+    accent: '#3898ff',
+    onAccent: '#051124',
+    secondary: '#82c4ff',
+  },
+  {
+    id: 'max',
+    name: 'Max Velvet',
+    tagline: 'Royal indigo & ultraviolet',
+    bg: '#0d0b1e',
+    surface: '#181438',
+    accent: '#9d6bff',
+    onAccent: '#0e071f',
+    secondary: '#c8a8ff',
+  },
+  {
+    id: 'appletv',
+    name: 'Apple TV+ Noir',
+    tagline: 'OLED graphite & crisp silver',
+    bg: '#0a0a0c',
+    surface: '#17171b',
+    accent: '#f5f5f7',
+    onAccent: '#0a0a0c',
+    secondary: '#a1a1aa',
+  },
+  {
+    id: 'mubi',
+    name: 'MUBI Editorial',
+    tagline: 'Warm espresso & goldenrod',
+    bg: '#15120e',
+    surface: '#231e18',
+    accent: '#f5c451',
+    onAccent: '#1a1407',
+    secondary: '#ff9e66',
+  },
+  {
+    id: 'sakura',
+    name: 'Sakura Neon',
+    tagline: 'Rose obsidian & cyber pink',
+    bg: '#160e18',
+    surface: '#26182a',
+    accent: '#ff5ea8',
+    onAccent: '#1a0610',
+    secondary: '#ffa3cc',
+  },
+];
+
+export const resolveColorTheme = (id?: string): ColorThemeOption =>
+  colorThemes.find((t) => t.id === id) ?? colorThemes[0];

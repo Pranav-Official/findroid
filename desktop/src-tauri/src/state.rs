@@ -69,9 +69,27 @@ pub struct Profile {
 pub const MIN_UI_SCALE: u8 = 1;
 pub const DEFAULT_UI_SCALE: u8 = 3;
 pub const MAX_UI_SCALE: u8 = 5;
+pub const DEFAULT_COLOR_THEME: &str = "findroid";
+
+const VALID_COLOR_THEMES: [&str; 10] = [
+    "findroid",
+    "netflix",
+    "hulu",
+    "crunchyroll",
+    "prime",
+    "disney",
+    "max",
+    "appletv",
+    "mubi",
+    "sakura",
+];
 
 fn default_true() -> bool {
     true
+}
+
+fn default_color_theme() -> String {
+    DEFAULT_COLOR_THEME.to_string()
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -83,6 +101,8 @@ pub struct Preferences {
     pub quality: u32,
     pub skip_intro: bool,
     pub ui_scale: u8,
+    #[serde(default = "default_color_theme")]
+    pub color_theme: String,
     #[serde(default = "default_true")]
     pub gamepad_enabled: bool,
     #[serde(default)]
@@ -94,6 +114,12 @@ pub struct Preferences {
 impl Preferences {
     pub fn normalized(mut self) -> Self {
         self.ui_scale = self.ui_scale.clamp(MIN_UI_SCALE, MAX_UI_SCALE);
+        let lower = self.color_theme.trim().to_ascii_lowercase();
+        self.color_theme = if VALID_COLOR_THEMES.contains(&lower.as_str()) {
+            lower
+        } else {
+            DEFAULT_COLOR_THEME.to_string()
+        };
         self
     }
 }
@@ -110,6 +136,7 @@ impl Default for Preferences {
             quality: 0,
             skip_intro: false,
             ui_scale: DEFAULT_UI_SCALE,
+            color_theme: DEFAULT_COLOR_THEME.to_string(),
             gamepad_enabled: true,
             gamepad_prompts: crate::gamepad::ControllerPromptPreference::Auto,
             gamepad_hints: true,

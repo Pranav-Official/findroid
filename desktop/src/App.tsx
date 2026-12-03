@@ -45,6 +45,7 @@ import {
   call,
   isVideo,
   message,
+  resolveColorTheme,
   resumeAt,
   seconds,
   uiScaleOption,
@@ -100,6 +101,7 @@ export function App() {
   const profile = session?.profiles.find((p) => p.id === session.active);
   const preferences = session?.preferences;
   const uiScale = uiScaleOption(preferences?.ui_scale);
+  const colorTheme = resolveColorTheme(preferences?.color_theme);
   const gamepadEnabled = preferences?.gamepad_enabled ?? true;
   const gamepadHintsEnabled = preferences?.gamepad_hints ?? true;
 
@@ -145,7 +147,8 @@ export function App() {
     const root = document.documentElement;
     root.style.setProperty('--ui-scale', String(uiScale.scale));
     root.dataset.uiScale = String(uiScale.level);
-  }, [uiScale.level, uiScale.scale]);
+    root.dataset.theme = colorTheme.id;
+  }, [uiScale.level, uiScale.scale, colorTheme.id]);
 
   const notify = useCallback((text: string) => {
     clearTimeout(toastTimer.current);

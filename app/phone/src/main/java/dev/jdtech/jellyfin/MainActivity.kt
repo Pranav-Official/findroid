@@ -28,7 +28,7 @@ class MainActivity : AppCompatActivity() {
         setContent {
             val state by viewModel.state.collectAsStateWithLifecycle()
 
-            FindroidTheme {
+            FindroidTheme(colorThemeId = state.colorTheme) {
                 Surface(Modifier.fillMaxSize()) {
                     if (!state.isLoading) {
                         CompositionLocalProvider(LocalOfflineMode provides state.isOfflineMode) {

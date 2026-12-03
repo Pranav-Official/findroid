@@ -5,4 +5,5 @@ import dev.jdtech.jellyfin.settings.presentation.models.PreferenceGroup
 data class SettingsState(
     val isLoading: Boolean = false,
     val preferenceGroups: List<PreferenceGroup> = emptyList(),
+    val colorTheme: String = "findroid",
 )

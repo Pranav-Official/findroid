@@ -84,13 +84,15 @@ constructor(private val appPreferences: AppPreferences, private val database: Se
             combine(
                     setupFlags,
                     appPreferences.observe(appPreferences.offlineMode),
-                ) { flags, offlineMode ->
+                    appPreferences.observe(appPreferences.colorTheme),
+                ) { flags, offlineMode, colorTheme ->
                     MainState(
                         isLoading = false,
                         hasServers = flags.hasServers,
                         hasCurrentServer = flags.hasCurrentServer,
                         hasCurrentUser = flags.hasCurrentUser,
                         isOfflineMode = offlineMode,
+                        colorTheme = colorTheme,
                     )
                 }
                 .collect { mainState -> _state.emit(mainState) }
@@ -110,4 +112,5 @@ data class MainState(
     val hasCurrentServer: Boolean = false,
     val hasCurrentUser: Boolean = false,
     val isOfflineMode: Boolean = false,
+    val colorTheme: String = "findroid",
 )

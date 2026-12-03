@@ -7,7 +7,14 @@ import { call, episode, isVideo, message, resumeAt, seconds, type Item, type Ses
 export function Brand() {
   return (
     <span className="brand">
-      <img src="/findroid.svg" alt="" />
+      <svg className="brand-mark" viewBox="0 0 100 100" aria-hidden="true">
+        <path
+          fill="currentColor"
+          fillRule="evenodd"
+          d="M82.35,78.97c-4.21,8.45 -60.41,8.55 -64.66,0 -4.25,-8.55 23.66,-59.16 32.32,-59.16 8.66,0 36.55,50.69 32.34,59.16z M50.01,0c-13.24,0 -55.83,77.23 -49.34,90.28 6.49,13.04 92.25,12.89 98.68,0 6.43,-12.89 -36.1,-90.28 -49.34,-90.28z"
+        />
+        <circle cx="50" cy="65" r="8" fill="currentColor" />
+      </svg>
       Findroid
     </span>
   );

@@ -6,13 +6,17 @@ import { useGamepadAction } from './gamepad';
 import {
   call,
   clampUiScale,
+  colorThemes,
+  defaultColorTheme,
   defaultUiScale,
   message,
   qualityLabel,
   qualityOptions,
+  resolveColorTheme,
   subtitlePresets,
   uiScaleLevels,
   uiScaleOption,
+  type ColorThemeId,
   type ControllerPromptPreference,
   type ControllerStyle,
   type GamepadStatus,
@@ -145,6 +149,7 @@ export function Settings({
   }
   const style = preferences.subtitles;
   const uiScale = uiScaleOption(preferences.ui_scale);
+  const activeTheme = resolveColorTheme(preferences.color_theme);
   const gamepadEnabled = preferences.gamepad_enabled ?? true;
   const gamepadHints = preferences.gamepad_hints ?? true;
   const gamepadPrompts: ControllerPromptPreference = preferences.gamepad_prompts ?? 'auto';
@@ -160,6 +165,8 @@ export function Settings({
     onPreferences({ ...preferences, subtitles: { ...style, ...patch } });
   const setUiScale = (level: number) =>
     onPreferences({ ...preferences, ui_scale: clampUiScale(level) });
+  const setColorTheme = (color_theme: ColorThemeId) =>
+    onPreferences({ ...preferences, color_theme });
   return (
     <section className="page settings">
       <header className="page-header">
@@ -277,6 +284,78 @@ export function Settings({
       )}
       {tab === 'Interface' && (
         <div className="settings-content">
+          <div className="settings-heading">
+            <div>
+              <h2>Color theme</h2>
+              <p className="settings-note">
+                Choose a signature cinema palette for Findroid’s surfaces, buttons, and player controls.
+              </p>
+            </div>
+            <button
+              className="pill secondary"
+              disabled={activeTheme.id === defaultColorTheme}
+              onClick={() => setColorTheme(defaultColorTheme)}
+            >
+              <RotateCcw />
+              Reset
+            </button>
+          </div>
+          <div className="theme-grid" role="radiogroup" aria-label="Color theme">
+            {colorThemes.map((t) => {
+              const selected = activeTheme.id === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  className={'theme-card' + (selected ? ' is-selected' : '')}
+                  onClick={() => setColorTheme(t.id)}
+                >
+                  <div
+                    className="theme-preview"
+                    style={{ background: t.bg, borderColor: t.surface }}
+                    aria-hidden="true"
+                  >
+                    <div className="theme-preview-bar" style={{ background: t.surface }}>
+                      <span className="theme-preview-dot" style={{ background: t.accent }} />
+                      <span className="theme-preview-line" />
+                    </div>
+                    <div className="theme-preview-hero">
+                      <span
+                        className="theme-preview-pill"
+                        style={{ background: t.accent, color: t.onAccent }}
+                      />
+                      <span
+                        className="theme-preview-pill ghost"
+                        style={{ background: t.surface }}
+                      />
+                    </div>
+                    <div className="theme-preview-track" style={{ background: t.surface }}>
+                      <span className="theme-preview-fill" style={{ background: t.accent }} />
+                    </div>
+                  </div>
+                  <div className="theme-meta">
+                    <div className="theme-meta-head">
+                      <strong>{t.name}</strong>
+                      {selected ? (
+                        <span className="theme-check" aria-hidden="true">
+                          <Check />
+                        </span>
+                      ) : (
+                        <span
+                          className="theme-swatch-dot"
+                          style={{ background: t.accent }}
+                          aria-hidden="true"
+                        />
+                      )}
+                    </div>
+                    <small>{t.tagline}</small>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
           <div className="settings-heading">
             <div>
               <h2>UI scale</h2>

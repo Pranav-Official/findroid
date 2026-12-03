@@ -935,8 +935,18 @@ class SettingsViewModel @Inject constructor(private val appPreferences: AppPrefe
                     }
                     .filter { it.preferences.isNotEmpty() }
 
-            _state.emit(_state.value.copy(preferenceGroups = preferences))
+            _state.emit(
+                _state.value.copy(
+                    preferenceGroups = preferences,
+                    colorTheme = appPreferences.getValue(appPreferences.colorTheme),
+                ),
+            )
         }
+    }
+
+    fun setColorTheme(themeId: String) {
+        appPreferences.setValue(appPreferences.colorTheme, themeId)
+        _state.value = _state.value.copy(colorTheme = themeId)
     }
 
     fun onAction(action: SettingsAction) {
