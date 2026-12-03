@@ -361,8 +361,8 @@ p {
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  padding: calc(var(--nav-height) + 2.4rem) var(--gutter) 2.8rem;
-  background: radial-gradient(ellipse at 72% 28%, #2e2044, var(--deep) 74%);
+  padding: calc(var(--nav-height) + 2.4rem) var(--gutter) 2.4rem;
+  background: radial-gradient(ellipse at 72% 28%, var(--raised), var(--deep) 74%);
 }
 .hero-image {
   background-image: var(--backdrop);
@@ -371,6 +371,131 @@ p {
   inset: 0;
   background-size: cover;
   background-position: center 18%;
+}
+.hero-backdrop-stack {
+  position: absolute;
+  z-index: -3;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.hero-slide-backdrop {
+  opacity: 0;
+  transform: scale(1.035);
+  transition:
+    opacity 680ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 900ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity, transform;
+}
+.hero-slide-backdrop.is-active {
+  opacity: 1;
+  transform: scale(1);
+}
+@keyframes heroCopyIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.hero-slide-copy {
+  animation: heroCopyIn 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.hero-carousel-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-top: 1.45rem;
+}
+.hero-carousel-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+.hero-dot {
+  position: relative;
+  width: 0.55rem;
+  height: 0.34rem;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.28);
+  overflow: hidden;
+  cursor: pointer;
+  transition:
+    width 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    background 200ms ease;
+}
+.hero-dot:hover {
+  background: rgba(255, 255, 255, 0.52);
+}
+.hero-dot.is-active {
+  width: 2.6rem;
+  background: rgba(255, 255, 255, 0.22);
+}
+@keyframes heroDotFill {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+.hero-dot-fill {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: var(--lime);
+  transform-origin: left center;
+  animation: heroDotFill var(--carousel-ms, 7500ms) linear forwards;
+}
+.hero-carousel-bar[data-paused] .hero-dot-fill {
+  animation-play-state: paused;
+}
+.hero-carousel-arrows {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.hero-arrow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: color-mix(in srgb, var(--deep) 74%, transparent);
+  color: var(--ivory);
+  backdrop-filter: blur(8px);
+  cursor: pointer;
+  transition:
+    background 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease;
+}
+.hero-arrow:hover {
+  background: color-mix(in srgb, var(--raised) 92%, transparent);
+  border-color: color-mix(in srgb, var(--lime) 55%, transparent);
+  color: var(--lime);
+}
+.hero-arrow svg {
+  width: 1rem;
+  height: 1rem;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hero-slide-backdrop,
+  .hero-slide-copy,
+  .hero-dot {
+    animation: none;
+    transition: none;
+    transform: none;
+  }
 }
 .hero::before {
   position: absolute;
@@ -498,12 +623,12 @@ p {
   box-shadow: 0 8px 24px color-mix(in srgb, var(--lime) 20%, transparent);
 }
 .hero-glass {
-  background: #221a31cc;
+  background: color-mix(in srgb, var(--deep) 80%, transparent);
   border: 1px solid #ffffff28;
   backdrop-filter: blur(10px);
 }
 .hero-glass:not(:disabled):hover {
-  background: #302546e6;
+  background: color-mix(in srgb, var(--raised) 92%, transparent);
   border-color: color-mix(in srgb, var(--lime) 46%, transparent);
 }
 .action-dock {
@@ -512,7 +637,7 @@ p {
   gap: 0.2rem;
   padding: 0.26rem;
   border-radius: 999px;
-  background: #191227cc;
+  background: color-mix(in srgb, var(--ink) 80%, transparent);
   border: 1px solid #ffffff24;
   backdrop-filter: blur(12px);
 }

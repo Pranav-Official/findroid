@@ -1,7 +1,19 @@
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import { focusTarget } from './focus';
 import { FittedTitle } from './FittedTitle';
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Clapperboard, Play, Plus, Star, X } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  ChevronLeft,
+  ChevronRight,
+  Clapperboard,
+  Play,
+  Plus,
+  Star,
+  X,
+} from 'lucide-react';
 import { call, episode, isVideo, message, resumeAt, seconds, type Item, type Session } from './model';
 
 export function Brand() {
@@ -138,6 +150,147 @@ export function Hero({
           {children}
         </div>
       </div>
+    </section>
+  );
+}
+
+export interface HeroSlide {
+  item: Item;
+  eyebrow: string;
+}
+
+const HERO_CAROUSEL_MS = 7500;
+
+export function HeroCarousel({
+  slides,
+  paused = false,
+  renderActions,
+}: {
+  slides: HeroSlide[];
+  paused?: boolean;
+  renderActions: (item: Item) => ReactNode;
+}) {
+  const [index, setIndex] = useState(0);
+  const [hovered, setHovered] = useState(false);
+  const [tick, setTick] = useState(0);
+  const count = slides.length;
+  const safeIndex = count > 0 ? index % count : 0;
+  const current = slides[safeIndex];
+  const isPaused = paused || hovered || count <= 1;
+
+  useEffect(() => {
+    setIndex((prev) => (count > 0 ? prev % count : 0));
+  }, [count]);
+
+  useEffect(() => {
+    if (isPaused) return;
+    const timer = window.setInterval(() => {
+      setIndex((prev) => (prev + 1) % count);
+      setTick((t) => t + 1);
+    }, HERO_CAROUSEL_MS);
+    return () => window.clearInterval(timer);
+  }, [count, isPaused, tick]);
+
+  if (!current) return null;
+
+  const step = (delta: number) => {
+    setIndex((prev) => (prev + delta + count) % count);
+    setTick((t) => t + 1);
+  };
+  const jump = (next: number) => {
+    setIndex(next);
+    setTick((t) => t + 1);
+  };
+
+  return (
+    <section
+      className="hero home-hero hero-carousel"
+      aria-roledescription="carousel"
+      aria-label="Featured library highlights"
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+    >
+      <div className="hero-backdrop-stack" aria-hidden="true">
+        {slides.map((slide, i) => {
+          const active = i === safeIndex;
+          const img = slide.item.Backdrop || slide.item.Frame || slide.item.Poster;
+          return (
+            <div
+              key={slide.item.Id}
+              className={'hero-image hero-slide-backdrop' + (active ? ' is-active' : '')}
+              style={
+                img
+                  ? ({ '--backdrop': `url("${img.replaceAll('"', '%22')}")` } as CSSProperties)
+                  : undefined
+              }
+            />
+          );
+        })}
+      </div>
+
+      <div className="hero-foot">
+        <div className="hero-copy hero-slide-copy" key={current.item.Id}>
+          {current.eyebrow && (
+            <p className="hero-eyebrow">
+              <span className="hero-eyebrow-dot" aria-hidden="true" />
+              {current.eyebrow}
+            </p>
+          )}
+          <Meta item={current.item} />
+          <FittedTitle text={current.item.Name} />
+          {current.item.Overview && <p className="synopsis">{current.item.Overview}</p>}
+        </div>
+        <div className="actions hero-actions" data-focus-row>
+          {renderActions(current.item)}
+        </div>
+      </div>
+
+      {count > 1 && (
+        <div className="hero-carousel-bar" data-paused={isPaused || undefined}>
+          <div className="hero-carousel-dots" role="tablist" aria-label="Choose featured title">
+            {slides.map((slide, i) => {
+              const active = i === safeIndex;
+              return (
+                <button
+                  key={slide.item.Id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  aria-label={`Show ${slide.item.Name} (${i + 1} of ${count})`}
+                  className={'hero-dot' + (active ? ' is-active' : '')}
+                  onClick={() => jump(i)}
+                >
+                  {active && (
+                    <span
+                      key={`${safeIndex}-${tick}`}
+                      className="hero-dot-fill"
+                      style={{ '--carousel-ms': `${HERO_CAROUSEL_MS}ms` } as CSSProperties}
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+          <div className="hero-carousel-arrows">
+            <button
+              type="button"
+              className="hero-arrow"
+              aria-label="Previous featured title"
+              onClick={() => step(-1)}
+            >
+              <ChevronLeft />
+            </button>
+            <button
+              type="button"
+              className="hero-arrow"
+              aria-label="Next featured title"
+              onClick={() => step(1)}
+            >
+              <ChevronRight />
+            </button>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

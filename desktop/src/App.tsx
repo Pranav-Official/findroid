@@ -26,6 +26,7 @@ import { activateFocused, enableRemoteFocusMode, focusTarget, isBackKey, moveFoc
 import {
   Brand,
   Hero,
+  HeroCarousel,
   Keyboard,
   Listing,
   Login,
@@ -33,6 +34,7 @@ import {
   Shelf,
   StateMessage,
   ChoiceList,
+  type HeroSlide,
 } from './Theater';
 import { Settings } from './Settings';
 import { Seerr, SeerrDetails, type Connection, type Title } from './Seerr';
@@ -74,6 +76,52 @@ const functionBar = [
   { view: 'saved', label: 'My list' },
   { view: 'downloads', label: 'Downloads' },
 ] as const;
+
+const HERO_CAROUSEL_LIMIT = 6;
+
+function buildHeroSlides(home: Home): HeroSlide[] {
+  const resumeIds = new Set(home.resume.map((item) => item.Id));
+  const seen = new Set<string>();
+  const slides: HeroSlide[] = [];
+
+  const interleaved: HeroSlide[] = [];
+  const maxLen = Math.max(home.latest.length, home.suggestions.length);
+  for (let i = 0; i < maxLen; i++) {
+    if (home.latest[i]) interleaved.push({ item: home.latest[i], eyebrow: 'Recently Added' });
+    if (home.suggestions[i]) interleaved.push({ item: home.suggestions[i], eyebrow: 'Featured' });
+  }
+  const primaryPool: HeroSlide[] = [
+    ...interleaved,
+    ...home.later.map((item) => ({ item, eyebrow: 'Watch Later' })),
+    ...home.next.map((item) => ({ item, eyebrow: 'Next Up' })),
+  ];
+
+  const addMatching = (pool: HeroSlide[], predicate: (s: HeroSlide) => boolean) => {
+    for (const candidate of pool) {
+      if (slides.length >= HERO_CAROUSEL_LIMIT) return;
+      if (seen.has(candidate.item.Id)) continue;
+      if (!predicate(candidate)) continue;
+      seen.add(candidate.item.Id);
+      slides.push(candidate);
+    }
+  };
+
+  // Prefer fresh library items (not already in Continue Watching) with full widescreen backdrops.
+  addMatching(primaryPool, (s) => !resumeIds.has(s.item.Id) && !!s.item.Backdrop);
+  addMatching(primaryPool, (s) => !resumeIds.has(s.item.Id));
+  // Fallback only if the library has fewer than 6 non-resume items.
+  if (slides.length < HERO_CAROUSEL_LIMIT) {
+    addMatching(
+      home.resume.map((item) => ({ item, eyebrow: 'Continue Watching' })),
+      (s) => !!s.item.Backdrop,
+    );
+    addMatching(
+      home.resume.map((item) => ({ item, eyebrow: 'Continue Watching' })),
+      () => true,
+    );
+  }
+  return slides;
+}
 
 export function App() {
   useRemote();
@@ -455,15 +503,8 @@ export function App() {
   if (!profile || !preferences || route.view === 'login') {
     return <Login onDone={updateSession} onBack={profile ? back : undefined} />;
   }
-  const featured = home.resume[0] ?? home.suggestions[0] ?? home.latest[0] ?? home.next[0];
-  const featuredEyebrow = home.resume[0]
-    ? 'Continue Watching'
-    : home.suggestions[0]
-      ? 'Featured'
-      : home.latest[0]
-        ? 'Recently Added'
-        : 'Next Up';
-  const hasCinemaHero = (route.view === 'home' && !!featured) || route.view === 'details';
+  const heroSlides = buildHeroSlides(home);
+  const hasCinemaHero = (route.view === 'home' && heroSlides.length > 0) || route.view === 'details';
   const shelves = [
     { name: 'Continue Watching', items: home.resume, frame: true },
     { name: 'Next Up', items: home.next, frame: true },
@@ -555,18 +596,24 @@ export function App() {
           <div hidden={route.view === 'details' || route.view === 'seerr-title'}>
             {backgroundView === 'home' && (
               <>
-                {featured ? (
-                  <Hero item={featured} eyebrow={featuredEyebrow} showProgress>
-                    <PlayButton item={featured} initial onClick={() => play(featured)} />
-                    <button
-                      className="pill secondary hero-glass"
-                      data-focus-id="feature-details"
-                      onClick={() => open(featured)}
-                    >
-                      Details
-                      <ArrowRight />
-                    </button>
-                  </Hero>
+                {heroSlides.length > 0 ? (
+                  <HeroCarousel
+                    slides={heroSlides}
+                    paused={route.view !== 'home' || !!playing || connectOpen}
+                    renderActions={(item) => (
+                      <>
+                        <PlayButton item={item} initial onClick={() => play(item)} />
+                        <button
+                          className="pill secondary hero-glass"
+                          data-focus-id="feature-details"
+                          onClick={() => open(item)}
+                        >
+                          Details
+                          <ArrowRight />
+                        </button>
+                      </>
+                    )}
+                  />
                 ) : (
                   <div className="page">
                     <h1>Home</h1>
