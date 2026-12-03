@@ -16,6 +16,8 @@ import {
   Keyboard as KeyboardIcon,
   Link2,
   Search,
+  SlidersHorizontal,
+  Star,
   X,
 } from 'lucide-react';
 import { focusTarget, isBackKey } from './focus';
@@ -90,6 +92,30 @@ const feeds: { key: Feed; label: string }[] = [
   { key: 'tv', label: 'TV shows' },
   { key: 'requests', label: 'My requests' },
 ];
+const quickGenres: Record<Kind, { id: string; label: string }[]> = {
+  movie: [
+    { id: '', label: 'All Movies' },
+    { id: '28', label: 'Action' },
+    { id: '878', label: 'Sci-Fi' },
+    { id: '16', label: 'Animation' },
+    { id: '53', label: 'Thriller' },
+    { id: '18', label: 'Drama' },
+    { id: '35', label: 'Comedy' },
+    { id: '27', label: 'Horror' },
+  ],
+  tv: [
+    { id: '', label: 'All TV' },
+    { id: '10759', label: 'Action & Adventure' },
+    { id: '10765', label: 'Sci-Fi & Fantasy' },
+    { id: '16', label: 'Animation' },
+    { id: '18', label: 'Drama' },
+    { id: '35', label: 'Comedy' },
+    { id: '9648', label: 'Mystery' },
+  ],
+};
+const titleYear = (title: Title) => (title.releaseDate || title.firstAirDate)?.slice(0, 4) || '';
+const titleRating = (title: Title) =>
+  typeof title.voteAverage === 'number' && title.voteAverage > 0 ? title.voteAverage.toFixed(1) : '';
 export const mediaStatus = [
   '',
   '',
@@ -361,101 +387,85 @@ export function Seerr({ username }: { username: string }) {
             />
           )}
           <div className="page seerr-page" hidden={!!selected}>
-            <header className="page-header seerr-header">
-              <h1>Discover</h1>
-              <button
-                className="pill secondary"
-                data-focus-id="seerr-connection"
-                onClick={() => {
-                  setConfiguring(true);
-                  top();
-                }}
-              >
-                <Link2 /> Seerr connection
-              </button>
-            </header>
-            <div className="seerr-controls">
-              <nav className="choice-list seerr-tabs" aria-label="Discover collections" data-focus-row>
-                {feeds.map(({ key, label }) => (
-                  <button
-                    key={key}
-                    className="choice"
-                    aria-pressed={feed === key && !query}
-                    data-initial={key === 'trending' ? true : undefined}
-                    data-focus-id={'seerr-tab-' + key}
-                    onClick={() => changeFeed(key)}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </nav>
-              <form
-                className="seerr-search"
-                aria-label="Search Seerr"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  search();
-                }}
-              >
-                <input
-                  aria-label="Search movies and shows"
-                  placeholder="Search Seerr"
-                  value={draft}
-                  data-remote-text
-                  data-focus-id="seerr-search"
-                  onChange={(event) => setDraft(event.target.value)}
-                />
-                <button className="icon-button" type="submit" aria-label="Search Seerr">
-                  <Search />
+            <header className="seerr-mag-header">
+              <div className="seerr-mag-brand">
+                <h1>Discover</h1>
+                <button
+                  className="seerr-conn-pill"
+                  data-focus-id="seerr-connection"
+                  onClick={() => {
+                    setConfiguring(true);
+                    top();
+                  }}
+                >
+                  <span className="seerr-conn-dot" aria-hidden="true" />
+                  Seerr
                 </button>
-                {draft && (
+              </div>
+              <div className="seerr-mag-toolbar">
+                <nav className="choice-list seerr-tabs" aria-label="Discover collections" data-focus-row>
+                  {feeds.map(({ key, label }) => (
+                    <button
+                      key={key}
+                      className="choice"
+                      aria-pressed={feed === key && !query}
+                      data-initial={key === 'trending' ? true : undefined}
+                      data-focus-id={'seerr-tab-' + key}
+                      onClick={() => changeFeed(key)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </nav>
+                <form
+                  className="seerr-search"
+                  aria-label="Search Seerr"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    search();
+                  }}
+                >
+                  <input
+                    aria-label="Search movies and shows"
+                    placeholder="Search Seerr…"
+                    value={draft}
+                    data-remote-text
+                    data-focus-id="seerr-search"
+                    onChange={(event) => setDraft(event.target.value)}
+                  />
+                  <button className="icon-button" type="submit" aria-label="Search Seerr">
+                    <Search />
+                  </button>
+                  {draft && (
+                    <button
+                      type="button"
+                      className="icon-button"
+                      aria-label="Clear search"
+                      onClick={() => {
+                        setDraft('');
+                        setQuery('');
+                        focusTarget('seerr-search');
+                      }}
+                    >
+                      <X />
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="icon-button"
-                    aria-label="Clear search"
+                    aria-label="On-screen keyboard"
+                    aria-expanded={keyboard}
+                    data-focus-id="seerr-keyboard"
                     onClick={() => {
-                      setDraft('');
-                      setQuery('');
-                      focusTarget('seerr-search');
+                      setKeyboard(!keyboard);
+                      if (!keyboard) requestAnimationFrame(() => focusTarget('keyboard-start'));
                     }}
                   >
-                    <X />
+                    <KeyboardIcon />
                   </button>
-                )}
-                <button
-                  type="button"
-                  className="icon-button"
-                  aria-label="On-screen keyboard"
-                  aria-expanded={keyboard}
-                  data-focus-id="seerr-keyboard"
-                  onClick={() => {
-                    setKeyboard(!keyboard);
-                    if (!keyboard) requestAnimationFrame(() => focusTarget('keyboard-start'));
-                  }}
-                >
-                  <KeyboardIcon />
-                </button>
-              </form>
-            </div>
-            {!query && (feed === 'movie' || feed === 'tv') && (
-              <div className="seerr-filter-bar">
-                <button
-                  className="pill secondary"
-                  data-focus-id="seerr-filters"
-                  onClick={() => setFilterOpen(true)}
-                >
-                  Filters{filterCount(filters[feed]) ? ` · ${filterCount(filters[feed])} active` : ''}
-                </button>
-                {filterCount(filters[feed]) > 0 && (
-                  <button
-                    className="pill quiet"
-                    onClick={() => setFilters((old) => ({ ...old, [feed]: {} }))}
-                  >
-                    Clear filters
-                  </button>
-                )}
+                </form>
               </div>
-            )}
+            </header>
             {filterOpen && (feed === 'movie' || feed === 'tv') && (
               <SeerrFilters
                 kind={feed}
@@ -517,28 +527,161 @@ export function Seerr({ username }: { username: string }) {
                   );
                 })}
               </div>
-            ) : (
-              <div className="tiles seerr-tiles">
-                {titles.map((title) => (
-                  <button
-                    className="seerr-tile"
-                    key={focusId(title)}
-                    data-focus-id={focusId(title)}
-                    onClick={() => open(title)}
-                  >
-                    <div className="seerr-poster">
-                      <Artwork src={art(title.posterPath)} />
-                      <Status
-                        status={mediaStatus[title.mediaInfo?.status ?? 0]}
-                        good={title.mediaInfo?.status === 5}
-                      />
+            ) : (() => {
+              const showMagazineLead = !query && titles.length >= 4;
+              const lead = showMagazineLead ? titles[0] : undefined;
+              const rising = showMagazineLead ? titles.slice(1, 4) : [];
+              const gridTitles = showMagazineLead ? titles.slice(4) : titles;
+              const activeGenre = (feed === 'movie' || feed === 'tv') ? (filters[feed].genre || '') : '';
+              return (
+                <>
+                  {lead && (
+                    <div className="seerr-mag-lead">
+                      <button
+                        type="button"
+                        className="seerr-mag-feature"
+                        data-focus-id={focusId(lead)}
+                        style={
+                          (art(lead.backdropPath, 'w1280') || art(lead.posterPath, 'w780'))
+                            ? ({
+                                '--mag-backdrop': `url("${(art(lead.backdropPath, 'w1280') || art(lead.posterPath, 'w780'))!.replaceAll('"', '%22')}")`,
+                              } as CSSProperties)
+                            : undefined
+                        }
+                        onClick={() => open(lead)}
+                      >
+                        <div className="seerr-mag-feature-bg" aria-hidden="true" />
+                        <div className="seerr-mag-feature-copy">
+                          <div className="seerr-mag-meta">
+                            {titleRating(lead) && (
+                              <span className="seerr-mag-rating">
+                                <Star fill="currentColor" aria-hidden="true" />
+                                {titleRating(lead)}
+                              </span>
+                            )}
+                            {titleYear(lead) && <span>{titleYear(lead)}</span>}
+                            <span>{lead.mediaType === 'tv' ? 'TV show' : 'Movie'}</span>
+                            <Status
+                              status={mediaStatus[lead.mediaInfo?.status ?? 0]}
+                              good={lead.mediaInfo?.status === 5}
+                            />
+                          </div>
+                          <h2>{nameOf(lead)}</h2>
+                          {lead.overview && <p>{lead.overview}</p>}
+                          <div className="seerr-mag-cta">
+                            <span className="pill primary">
+                              {lead.mediaInfo?.status === 5 ? 'View details' : 'Request or details'}
+                              <ArrowRight />
+                            </span>
+                          </div>
+                        </div>
+                      </button>
+                      <div className="seerr-mag-rising">
+                        {rising.map((item) => {
+                          const st = mediaStatus[item.mediaInfo?.status ?? 0];
+                          const rating = titleRating(item);
+                          return (
+                            <button
+                              type="button"
+                              key={focusId(item)}
+                              className="seerr-mag-row"
+                              data-focus-id={focusId(item)}
+                              onClick={() => open(item)}
+                            >
+                              <Artwork src={art(item.posterPath, 'w342')} className="seerr-mag-thumb" />
+                              <span className="seerr-mag-row-copy">
+                                <strong>{nameOf(item)}</strong>
+                                <small>
+                                  {[
+                                    titleYear(item),
+                                    item.mediaType === 'tv' ? 'TV show' : 'Movie',
+                                    rating ? `★ ${rating}` : '',
+                                  ]
+                                    .filter(Boolean)
+                                    .join(' · ')}
+                                </small>
+                              </span>
+                              {st ? (
+                                <Status status={st} good={item.mediaInfo?.status === 5} />
+                              ) : (
+                                <span className="seerr-mag-row-action">
+                                  <ArrowRight />
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
-                    <strong>{nameOf(title)}</strong>
-                    <span>{titleMeta(title)}</span>
-                  </button>
-                ))}
-              </div>
-            )}
+                  )}
+                  {!query && (feed === 'movie' || feed === 'tv') && (
+                    <div className="seerr-mag-ribbon" data-focus-row>
+                      {quickGenres[feed].map((g) => (
+                        <button
+                          key={g.id || 'all'}
+                          type="button"
+                          className="seerr-genre-chip"
+                          aria-pressed={activeGenre === g.id}
+                          onClick={() =>
+                            setFilters((old) => {
+                              const next = { ...old[feed] };
+                              if (g.id) next.genre = g.id;
+                              else delete next.genre;
+                              return { ...old, [feed]: next };
+                            })
+                          }
+                        >
+                          {g.label}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        className="seerr-genre-chip seerr-filter-trigger"
+                        data-focus-id="seerr-filters"
+                        aria-pressed={filterCount(filters[feed]) > 0}
+                        onClick={() => setFilterOpen(true)}
+                      >
+                        <SlidersHorizontal />
+                        Filters{filterCount(filters[feed]) ? ` · ${filterCount(filters[feed])}` : ''}
+                      </button>
+                      {filterCount(filters[feed]) > 0 && (
+                        <button
+                          type="button"
+                          className="seerr-genre-chip seerr-filter-clear"
+                          onClick={() => setFilters((old) => ({ ...old, [feed]: {} }))}
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  <div className="tiles seerr-tiles">
+                    {gridTitles.map((title) => {
+                      const rating = titleRating(title);
+                      return (
+                        <button
+                          className="seerr-tile"
+                          key={focusId(title)}
+                          data-focus-id={focusId(title)}
+                          onClick={() => open(title)}
+                        >
+                          <div className="seerr-poster">
+                            <Artwork src={art(title.posterPath)} />
+                            {rating && <span className="seerr-rating-badge">★ {rating}</span>}
+                            <Status
+                              status={mediaStatus[title.mediaInfo?.status ?? 0]}
+                              good={title.mediaInfo?.status === 5}
+                            />
+                          </div>
+                          <strong>{nameOf(title)}</strong>
+                          <span>{titleMeta(title)}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>
+              );
+            })()}
             {error ? (
               <StateMessage
                 title="Couldn’t load from Seerr"
