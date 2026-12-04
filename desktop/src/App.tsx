@@ -802,6 +802,12 @@ function browseHints(route: Route, hasHistory: boolean): ControlHint[] {
   ];
 }
 
+function sortDirectionLabel(kind: 'title' | 'date' | 'rating', descending: boolean) {
+  if (kind === 'title') return descending ? 'Z–A' : 'A–Z';
+  if (kind === 'rating') return descending ? 'High–Low' : 'Low–High';
+  return descending ? 'Newest' : 'Oldest';
+}
+
 function Browse({
   libraries,
   search,
@@ -836,7 +842,14 @@ function Browse({
   const [keyboard, setKeyboard] = useState(false);
   const [sort, setSort] = useState('SortName');
   const [unwatched, setUnwatched] = useState(false);
-  const [order, setOrder] = useState('Ascending');
+  const [reverseOrder, setReverseOrder] = useState(false);
+  // Collections show highest ratings first and oldest dates first.
+  const descending = sort === 'CommunityRating' ? !reverseOrder : reverseOrder;
+  const order = descending ? 'Descending' : 'Ascending';
+  const directionLabel = sortDirectionLabel(
+    sort === 'CommunityRating' ? 'rating' : sort === 'SortName' ? 'title' : 'date',
+    descending,
+  );
   const [page, setPage] = useState<Page>();
   const [start, setStart] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -930,21 +943,26 @@ function Browse({
     const sentinel = loadMoreRef.current;
     if (!sentinel || !hasMore || busy || error || !page) return;
     const scrollRoot = sentinel.closest('.content');
+    let active = true;
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
+        if (active && sentinel.isConnected && entries.some((entry) => entry.isIntersecting)) {
           setStart(page.items.length);
         }
       },
       { root: scrollRoot, rootMargin: '480px 0px' },
     );
     observer.observe(sentinel);
-    return () => observer.disconnect();
+    return () => {
+      active = false;
+      observer.disconnect();
+    };
   }, [hasMore, busy, error, page]);
   function reset(action: () => void) {
     setPage(undefined);
     setStart(0);
     action();
+    document.querySelector('.content')?.scrollTo(0, 0);
   }
   const heading = search ? 'Search' : favorite ? 'Favorites' : 'Library';
   const sorts = [
@@ -1021,18 +1039,19 @@ function Browse({
                     ? 'Collections'
                     : (visibleLibraries.find((i) => i.Id === parent)?.Name ?? 'All titles')
               }
-              onChange={(name) =>
+              onChange={(name) => {
+                const nextParent =
+                  name === 'Explore'
+                    ? EXPLORE_KEY
+                    : name === 'Collections'
+                      ? COLLECTIONS_KEY
+                      : visibleLibraries.find((i) => i.Name === name)?.Id;
+                if (parent === nextParent && !expandedShelfId) return;
                 reset(() => {
                   setExpandedShelfId(null);
-                  setParent(
-                    name === 'Explore'
-                      ? EXPLORE_KEY
-                      : name === 'Collections'
-                        ? COLLECTIONS_KEY
-                        : visibleLibraries.find((i) => i.Name === name)?.Id,
-                  );
-                })
-              }
+                  setParent(nextParent);
+                });
+              }}
             />
           )}
           <div className="browse-options" data-focus-row>
@@ -1058,17 +1077,11 @@ function Browse({
                 </button>
                 <button
                   className="choice"
-                  aria-label={`Sort order: ${order}`}
-                  onClick={() =>
-                    reset(() => setOrder((o) => (o === 'Ascending' ? 'Descending' : 'Ascending')))
-                  }
+                  aria-label={`Sort order: ${directionLabel}`}
+                  onClick={() => reset(() => setReverseOrder((value) => !value))}
                 >
-                  {order === 'Ascending' ? (
-                    <ArrowUp aria-hidden="true" />
-                  ) : (
-                    <ArrowDown aria-hidden="true" />
-                  )}
-                  {order === 'Ascending' ? 'A–Z' : 'Z–A'}
+                  {reverseOrder ? <ArrowDown aria-hidden="true" /> : <ArrowUp aria-hidden="true" />}
+                  {directionLabel}
                 </button>
                 {!isCollections && (
                   <button
@@ -1557,18 +1570,10 @@ function TitlePage({
               }
               return collectionOrder === 'asc' ? 0 : -1;
             });
-            const orderLabel =
-              collectionSort === 'title'
-                ? collectionOrder === 'asc'
-                  ? 'A–Z'
-                  : 'Z–A'
-                : collectionSort === 'rating'
-                  ? collectionOrder === 'asc'
-                    ? 'High–Low'
-                    : 'Low–High'
-                  : collectionOrder === 'asc'
-                    ? 'Oldest'
-                    : 'Newest';
+            const orderLabel = sortDirectionLabel(
+              collectionSort === 'title' || collectionSort === 'rating' ? collectionSort : 'date',
+              collectionSort === 'rating' ? collectionOrder === 'asc' : collectionOrder === 'desc',
+            );
             return (
           <section className="collection-items-section">
             <div className="collection-items-head">
