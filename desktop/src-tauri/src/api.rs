@@ -701,12 +701,21 @@ pub async fn list_collections(app: State<'_, App>, item_id: Option<String>) -> R
                             &[
                                 ("ParentId", cid.as_str()),
                                 ("UserId", profile_clone.user_id.as_str()),
-                                ("Ids", tid.as_str()),
+                                ("EnableImages", "false"),
+                                ("EnableUserData", "false"),
                             ],
                         )
                         .await
                         .ok()
-                        .and_then(|v| v["Items"].as_array().map(|a| !a.is_empty()))
+                        .and_then(|v| {
+                            v["Items"].as_array().map(|items| {
+                                items.iter().any(|child| {
+                                    child["Id"]
+                                        .as_str()
+                                        .is_some_and(|id| id.eq_ignore_ascii_case(&tid))
+                                })
+                            })
+                        })
                         .unwrap_or(false);
                     (idx, found)
                 });
