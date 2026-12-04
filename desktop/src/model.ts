@@ -11,6 +11,7 @@ export interface Item {
   IndexNumber?: number;
   ParentIndexNumber?: number;
   ProductionYear?: number;
+  DateCreated?: string;
   OfficialRating?: string;
   CommunityRating?: number;
   RunTimeTicks?: number;
@@ -125,6 +126,18 @@ export interface Details {
 export interface Page {
   total: number | null;
   items: Item[];
+}
+export interface LibraryShelf {
+  id: string;
+  title: string;
+  subtitle?: string;
+  total: number;
+  items: Item[];
+  all: Item[];
+}
+export interface LibraryShelvesResponse {
+  shelves: LibraryShelf[];
+  totalTitles: number;
 }
 export interface Downloads {
   items: Item[];

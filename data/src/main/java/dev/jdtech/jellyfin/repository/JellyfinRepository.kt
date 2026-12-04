@@ -1,6 +1,7 @@
 package dev.jdtech.jellyfin.repository
 
 import androidx.paging.PagingData
+import dev.jdtech.jellyfin.models.CuratedLibraryShelf
 import dev.jdtech.jellyfin.models.FindroidCollection
 import dev.jdtech.jellyfin.models.FindroidEpisode
 import dev.jdtech.jellyfin.models.FindroidItem
@@ -36,6 +37,8 @@ interface JellyfinRepository {
     suspend fun getSeason(itemId: UUID): FindroidSeason
 
     suspend fun getLibraries(): List<FindroidCollection>
+
+    suspend fun getCuratedLibraryShelves(): List<CuratedLibraryShelf> = emptyList()
 
     suspend fun getItem(itemId: UUID): FindroidItem?
 

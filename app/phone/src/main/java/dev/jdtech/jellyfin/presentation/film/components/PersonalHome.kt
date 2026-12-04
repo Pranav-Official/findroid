@@ -1,5 +1,6 @@
 package dev.jdtech.jellyfin.presentation.film.components
 
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -12,7 +13,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -26,6 +30,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,11 +54,81 @@ import dev.jdtech.jellyfin.models.FindroidMovie
 import dev.jdtech.jellyfin.models.FindroidShow
 import dev.jdtech.jellyfin.models.HomeSection
 import dev.jdtech.jellyfin.models.UiText
-import dev.jdtech.jellyfin.presentation.theme.ProjectorCoral
-import dev.jdtech.jellyfin.presentation.theme.ProjectorInk
-import dev.jdtech.jellyfin.presentation.theme.ProjectorIvory
-import dev.jdtech.jellyfin.presentation.theme.ProjectorLime
 import java.util.UUID
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+@Composable
+internal fun HomeFeatureCarousel(
+    items: List<FindroidItem>,
+    onDetails: (FindroidItem) -> Unit,
+    onPlay: (FindroidItem) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (items.isEmpty()) return
+    val pagerState = rememberPagerState(pageCount = { items.size })
+
+    LaunchedEffect(items, pagerState) {
+        if (items.size <= 1) return@LaunchedEffect
+        while (true) {
+            delay(7_500L)
+            if (pagerState.isScrollInProgress) continue
+            val next = (pagerState.currentPage + 1) % items.size
+            // A user gesture can interrupt a scroll without stopping the timer.
+            coroutineScope { launch { pagerState.animateScrollToPage(next) } }
+        }
+    }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        HorizontalPager(
+            state = pagerState,
+            key = { items[it].id },
+            pageSpacing = 12.dp,
+            modifier = Modifier.fillMaxWidth(),
+        ) { page ->
+            val current = items[page]
+            val playable = current is FindroidMovie || current is FindroidEpisode
+            HomeFeature(
+                item = current,
+                onDetails = { onDetails(current) },
+                onResume = if (playable) ({ onPlay(current) }) else null,
+            )
+        }
+        if (items.size > 1) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                repeat(items.size) { index ->
+                    val active = pagerState.currentPage == index
+                    val dotWidth by
+                        animateDpAsState(
+                            targetValue = if (active) 24.dp else 7.dp,
+                            label = "hero_dot_width",
+                        )
+                    Box(
+                        modifier =
+                            Modifier.height(5.dp)
+                                .width(dotWidth)
+                                .clip(CircleShape)
+                                .background(
+                                    if (active) MaterialTheme.colorScheme.primary
+                                    else
+                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                                            alpha = 0.35f,
+                                        ),
+                                ),
+                    )
+                }
+            }
+        }
+    }
+}
 
 @Composable
 internal fun HomeFeature(
@@ -62,6 +137,9 @@ internal fun HomeFeature(
     modifier: Modifier = Modifier,
     onResume: (() -> Unit)? = null,
 ) {
+    val bgColor = MaterialTheme.colorScheme.background
+    val accentColor = MaterialTheme.colorScheme.primary
+    val onAccentColor = MaterialTheme.colorScheme.onPrimary
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val heroHeight = if (maxWidth > 600.dp) 388.dp else 296.dp
         val heroShape = RoundedCornerShape(20.dp)
@@ -69,7 +147,7 @@ internal fun HomeFeature(
             modifier =
                 Modifier.fillMaxWidth()
                     .clip(heroShape)
-                    .background(ProjectorInk)
+                    .background(bgColor)
                     .border(1.dp, Color.White.copy(alpha = 0.10f), heroShape)
                     .heightIn(min = heroHeight),
         ) {
@@ -81,10 +159,10 @@ internal fun HomeFeature(
                 Modifier.matchParentSize()
                     .background(
                         Brush.verticalGradient(
-                            0f to ProjectorInk.copy(alpha = 0.06f),
-                            0.38f to ProjectorInk.copy(alpha = 0.24f),
-                            0.74f to ProjectorInk.copy(alpha = 0.88f),
-                            1f to ProjectorInk,
+                            0f to bgColor.copy(alpha = 0.06f),
+                            0.38f to bgColor.copy(alpha = 0.26f),
+                            0.74f to bgColor.copy(alpha = 0.88f),
+                            1f to bgColor,
                         ),
                     ),
             )
@@ -97,7 +175,7 @@ internal fun HomeFeature(
             ) {
                 Text(
                     item.name,
-                    color = ProjectorIvory,
+                    color = Color.White,
                     style = MaterialTheme.typography.displaySmall,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -109,13 +187,17 @@ internal fun HomeFeature(
                         is FindroidMovie ->
                             listOfNotNull(
                                     item.productionYear?.toString(),
-                                    item.genres.take(2).joinToString(" · ").takeIf { it.isNotBlank() },
+                                    item.genres.take(2).joinToString(" · ").takeIf {
+                                        it.isNotBlank()
+                                    },
                                 )
                                 .joinToString(" · ")
                         is FindroidShow ->
                             listOfNotNull(
                                     item.productionYear?.toString(),
-                                    item.genres.take(2).joinToString(" · ").takeIf { it.isNotBlank() },
+                                    item.genres.take(2).joinToString(" · ").takeIf {
+                                        it.isNotBlank()
+                                    },
                                 )
                                 .joinToString(" · ")
                         else -> ""
@@ -123,13 +205,13 @@ internal fun HomeFeature(
                 if (context.isNotBlank()) {
                     Text(
                         context,
-                        color = ProjectorIvory.copy(alpha = 0.82f),
+                        color = Color.White.copy(alpha = 0.82f),
                         style = MaterialTheme.typography.labelLarge,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                if (onResume != null && item.runtimeTicks > 0) {
+                if (onResume != null && item.playbackPositionTicks > 0 && item.runtimeTicks > 0) {
                     LinearProgressIndicator(
                         progress = {
                             (item.playbackPositionTicks.toFloat() / item.runtimeTicks).coerceIn(
@@ -138,8 +220,8 @@ internal fun HomeFeature(
                             )
                         },
                         modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),
-                        color = ProjectorLime,
-                        trackColor = ProjectorIvory.copy(alpha = 0.24f),
+                        color = accentColor,
+                        trackColor = Color.White.copy(alpha = 0.24f),
                     )
                 }
                 Row(
@@ -152,8 +234,8 @@ internal fun HomeFeature(
                         shape = RoundedCornerShape(14.dp),
                         colors =
                             ButtonDefaults.buttonColors(
-                                containerColor = ProjectorLime,
-                                contentColor = ProjectorInk,
+                                containerColor = accentColor,
+                                contentColor = onAccentColor,
                             ),
                     ) {
                         if (onResume != null) {
@@ -162,7 +244,8 @@ internal fun HomeFeature(
                         Text(
                             stringResource(
                                 if (onResume == null) R.string.studio_details
-                                else R.string.resume_playback,
+                                else if (item.playbackPositionTicks > 0) R.string.resume_playback
+                                else CoreR.string.play,
                             ),
                             Modifier.padding(start = if (onResume == null) 0.dp else 8.dp),
                         )
@@ -175,8 +258,8 @@ internal fun HomeFeature(
                             border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)),
                             colors =
                                 ButtonDefaults.outlinedButtonColors(
-                                    containerColor = ProjectorInk.copy(alpha = 0.68f),
-                                    contentColor = ProjectorIvory,
+                                    containerColor = bgColor.copy(alpha = 0.84f),
+                                    contentColor = MaterialTheme.colorScheme.onBackground,
                                 ),
                         ) {
                             Text(stringResource(R.string.studio_details))

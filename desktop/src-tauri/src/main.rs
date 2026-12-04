@@ -211,6 +211,7 @@ fn main() {
             api::save_preferences,
             api::home,
             api::browse,
+            api::library_shelves,
             api::details,
             api::next_episode,
             api::item_action,

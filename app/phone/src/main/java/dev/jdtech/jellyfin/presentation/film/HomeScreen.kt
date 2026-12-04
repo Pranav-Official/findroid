@@ -56,7 +56,7 @@ import dev.jdtech.jellyfin.models.UiText
 import dev.jdtech.jellyfin.presentation.components.ErrorDialog
 import dev.jdtech.jellyfin.presentation.film.components.Direction
 import dev.jdtech.jellyfin.presentation.film.components.ErrorCard
-import dev.jdtech.jellyfin.presentation.film.components.HomeFeature
+import dev.jdtech.jellyfin.presentation.film.components.HomeFeatureCarousel
 import dev.jdtech.jellyfin.presentation.film.components.HomeHeader
 import dev.jdtech.jellyfin.presentation.film.components.HomeLayoutDialog
 import dev.jdtech.jellyfin.presentation.film.components.HomeSection
@@ -173,11 +173,40 @@ private fun HomeScreenLayout(
         )
     var showServerSelectionBottomSheet by remember { mutableStateOf(false) }
 
-    val resume = state.resumeSection?.homeSection?.items?.firstOrNull()
+    val resumeItems = state.resumeSection?.homeSection?.items.orEmpty()
+    val resumeIds = remember(resumeItems) { resumeItems.map { it.id }.toSet() }
     val suggestionsSection = state.suggestionsSection
     val suggestions = suggestionsSection?.items.orEmpty()
-    val featured = resume ?: suggestions.firstOrNull()
-    val discovery = suggestions.filterNot { it.id == featured?.id }
+    val latestPool = remember(state.views) { state.views.flatMap { it.view.items } }
+    val heroSlides =
+        remember(suggestions, latestPool, resumeIds, resumeItems) {
+            val picked = LinkedHashMap<java.util.UUID, FindroidItem>()
+            val interleaved = buildList {
+                val maxLen = maxOf(latestPool.size, suggestions.size)
+                for (i in 0 until maxLen) {
+                    latestPool.getOrNull(i)?.let(::add)
+                    suggestions.getOrNull(i)?.let(::add)
+                }
+            }
+            for (item in interleaved) {
+                if (picked.size >= 6) break
+                if (item.id !in resumeIds && item.images.backdrop != null) {
+                    picked.putIfAbsent(item.id, item)
+                }
+            }
+            if (picked.size < 6) {
+                for (item in interleaved) {
+                    if (picked.size >= 6) break
+                    if (item.id !in resumeIds) picked.putIfAbsent(item.id, item)
+                }
+            }
+            if (picked.isEmpty()) {
+                for (item in resumeItems.take(6)) picked.putIfAbsent(item.id, item)
+            }
+            picked.values.toList()
+        }
+    val featured = heroSlides.firstOrNull()
+    val discovery = suggestions.filterNot { s -> heroSlides.any { it.id == s.id } }
     val offline = LocalOfflineMode.current
 
     Column(
@@ -217,13 +246,13 @@ private fun HomeScreenLayout(
                         )
                     }
                 }
-                if (featured != null) {
+                if (heroSlides.isNotEmpty()) {
                     item(key = "featured") {
-                        HomeFeature(
-                            item = featured,
-                            onDetails = { onAction(HomeAction.OnItemClick(featured)) },
+                        HomeFeatureCarousel(
+                            items = heroSlides,
+                            onDetails = { onAction(HomeAction.OnItemClick(it)) },
+                            onPlay = { onAction(HomeAction.OnResumeClick(it)) },
                             modifier = Modifier.padding(itemsPadding),
-                            onResume = resume?.let { { onAction(HomeAction.OnResumeClick(it)) } },
                         )
                     }
                 }

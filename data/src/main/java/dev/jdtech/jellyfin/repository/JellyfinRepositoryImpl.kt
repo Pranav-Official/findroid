@@ -8,6 +8,7 @@ import androidx.paging.PagingConfig
 import androidx.paging.PagingData
 import dev.jdtech.jellyfin.api.JellyfinApi
 import dev.jdtech.jellyfin.database.ServerDatabaseDao
+import dev.jdtech.jellyfin.models.CuratedLibraryShelf
 import dev.jdtech.jellyfin.models.FindroidCollection
 import dev.jdtech.jellyfin.models.FindroidEpisode
 import dev.jdtech.jellyfin.models.FindroidItem
@@ -22,8 +23,10 @@ import dev.jdtech.jellyfin.models.PlaybackConnection
 import dev.jdtech.jellyfin.models.PlaybackSession
 import dev.jdtech.jellyfin.models.SortBy
 import dev.jdtech.jellyfin.models.SortOrder
+import dev.jdtech.jellyfin.models.toFindroidBoxSet
 import dev.jdtech.jellyfin.models.toFindroidCollection
 import dev.jdtech.jellyfin.models.toFindroidEpisode
+import dev.jdtech.jellyfin.models.toFindroidImages
 import dev.jdtech.jellyfin.models.toFindroidItem
 import dev.jdtech.jellyfin.models.toFindroidMovie
 import dev.jdtech.jellyfin.models.toFindroidPerson
@@ -36,7 +39,12 @@ import java.io.File
 import java.net.URI
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.jellyfin.sdk.api.client.extensions.mediaInfoApi
 import org.jellyfin.sdk.api.client.extensions.videoApi
@@ -128,6 +136,355 @@ class JellyfinRepositoryImpl(
                 .getItem(itemId = itemId, userId = jellyfinApi.userId!!)
                 .content
                 .toFindroidItem(this@JellyfinRepositoryImpl)
+        }
+
+    override suspend fun getCuratedLibraryShelves(): List<CuratedLibraryShelf> =
+        withContext(Dispatchers.IO) {
+            val uid = jellyfinApi.userId ?: return@withContext emptyList()
+            coroutineScope {
+                val mediaDeferred = async {
+                    val media = mutableListOf<BaseItemDto>()
+                    val seen = mutableSetOf<UUID>()
+                    var start = 0
+                    while (true) {
+                        val page =
+                            jellyfinApi.libraryApi
+                                .getItems(
+                                    userId = uid,
+                                    includeItemTypes =
+                                        listOf(BaseItemKind.MOVIE, BaseItemKind.SERIES),
+                                    recursive = true,
+                                    startIndex = start,
+                                    limit = 250,
+                                    sortBy = listOf(ItemSortBy.DATE_CREATED, ItemSortBy.SORT_NAME),
+                                    sortOrder =
+                                        listOf(org.jellyfin.sdk.model.api.SortOrder.DESCENDING),
+                                    fields =
+                                        listOf(
+                                            ItemFields.GENRES,
+                                            ItemFields.TAGS,
+                                            ItemFields.PRODUCTION_LOCATIONS,
+                                            ItemFields.DATE_CREATED,
+                                            ItemFields.OVERVIEW,
+                                            ItemFields.ORIGINAL_TITLE,
+                                        ),
+                                )
+                                .content
+                        val next = page.items.filter { seen.add(it.id) }
+                        if (next.isEmpty()) break
+                        media.addAll(next)
+                        start += page.items.size
+                        if (start >= page.totalRecordCount) break
+                    }
+                    media
+                }
+                val collectionsDeferred = async {
+                    runCatching {
+                            jellyfinApi.libraryApi
+                                .getItems(
+                                    userId = uid,
+                                    includeItemTypes = listOf(BaseItemKind.BOX_SET),
+                                    recursive = true,
+                                    sortBy = listOf(ItemSortBy.SORT_NAME),
+                                    sortOrder =
+                                        listOf(org.jellyfin.sdk.model.api.SortOrder.ASCENDING),
+                                    fields = listOf(ItemFields.OVERVIEW, ItemFields.CHILD_COUNT),
+                                )
+                                .content
+                                .items
+                        }
+                        .getOrDefault(emptyList())
+                }
+                val rawMedia = mediaDeferred.await()
+                val rawCollections = collectionsDeferred.await()
+
+                val membership = mutableMapOf<UUID, UUID>()
+                val collectionReads = Semaphore(6)
+                val collectionItems =
+                    rawCollections
+                        .map { collection ->
+                            async {
+                                val children = collectionReads.withPermit {
+                                    try {
+                                        jellyfinApi.libraryApi
+                                            .getItems(userId = uid, parentId = collection.id)
+                                            .content
+                                            .items
+                                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                        throw cancelled
+                                    } catch (_: Exception) {
+                                        emptyList()
+                                    }
+                                }
+                                collection to children
+                            }
+                        }
+                        .awaitAll()
+                        .map { (collection, children) ->
+                            children.forEach { membership.putIfAbsent(it.id, collection.id) }
+                            val posters =
+                                children
+                                    .asSequence()
+                                    .mapNotNull { child ->
+                                        val images =
+                                            child.toFindroidImages(this@JellyfinRepositoryImpl)
+                                        images.primary ?: images.backdrop
+                                    }
+                                    .distinct()
+                                    .take(8)
+                                    .toList()
+                            collection
+                                .toFindroidBoxSet(this@JellyfinRepositoryImpl)
+                                .copy(carouselPosters = posters)
+                        }
+
+                val mediaPairs = rawMedia.mapNotNull { dto ->
+                    dto.toFindroidItem(this@JellyfinRepositoryImpl, database)?.let { dto to it }
+                }
+
+                fun isAnime(dto: BaseItemDto): Boolean {
+                    if (dto.tags.orEmpty().any { it.equals("anime", ignoreCase = true) })
+                        return true
+                    val isAnim =
+                        dto.genres.orEmpty().any { it.equals("Animation", ignoreCase = true) }
+                    val isJp =
+                        dto.productionLocations.orEmpty().any {
+                            it.equals("Japan", ignoreCase = true)
+                        }
+                    return isAnim && (isJp || dto.originalLanguage.equals("ja", ignoreCase = true))
+                }
+
+                fun hasGenre(dto: BaseItemDto, vararg names: String): Boolean =
+                    dto.genres.orEmpty().any { g -> names.any { g.equals(it, ignoreCase = true) } }
+
+                fun hasTag(dto: BaseItemDto, vararg names: String): Boolean =
+                    dto.tags.orEmpty().any { t -> names.any { t.equals(it, ignoreCase = true) } }
+
+                fun balance(
+                    pool: List<Pair<BaseItemDto, FindroidItem>>,
+                    maxPerCollection: Int,
+                    sortByRating: Boolean,
+                ): Pair<List<FindroidItem>, List<FindroidItem>> {
+                    val ordered =
+                        if (sortByRating) {
+                            pool.sortedByDescending { it.first.communityRating ?: 0f }
+                        } else {
+                            pool
+                        }
+                    val counts = mutableMapOf<UUID, Int>()
+                    val preview = mutableListOf<FindroidItem>()
+                    for ((dto, item) in ordered) {
+                        if (preview.size >= 18) break
+                        val colId = membership[dto.id]
+                        if (colId != null) {
+                            val c = counts.getOrDefault(colId, 0)
+                            if (c >= maxPerCollection) continue
+                            counts[colId] = c + 1
+                        }
+                        preview += item
+                    }
+                    return preview to ordered.map { it.second }
+                }
+
+                val shelves = mutableListOf<CuratedLibraryShelf>()
+                fun addShelf(
+                    id: String,
+                    title: String,
+                    subtitle: String,
+                    preview: List<FindroidItem>,
+                    all: List<FindroidItem>,
+                ) {
+                    if (all.isEmpty()) return
+                    shelves += CuratedLibraryShelf(id, title, subtitle, all.size, preview, all)
+                }
+
+                if (collectionItems.isNotEmpty()) {
+                    addShelf(
+                        "collections",
+                        "Collections",
+                        "Your curated franchise hubs",
+                        collectionItems.take(18),
+                        collectionItems,
+                    )
+                }
+
+                if (mediaPairs.isNotEmpty()) {
+                    val (preview, all) =
+                        balance(mediaPairs, maxPerCollection = 3, sortByRating = false)
+                    addShelf(
+                        "recent",
+                        "Recently Added",
+                        "Latest arrivals in your library",
+                        preview,
+                        all,
+                    )
+                }
+
+                val nonAnimeMovies = mediaPairs.filter { (dto, _) ->
+                    dto.type == BaseItemKind.MOVIE &&
+                        !isAnime(dto) &&
+                        dto.originalLanguage.equals("en", ignoreCase = true)
+                }
+                if (nonAnimeMovies.size >= 3) {
+                    val (preview, all) =
+                        balance(nonAnimeMovies, maxPerCollection = 3, sortByRating = true)
+                    addShelf(
+                        "english-movies",
+                        "English Movies",
+                        "Live-action & Western cinema",
+                        preview,
+                        all,
+                    )
+                }
+
+                val regional =
+                    mapOf(
+                        "ml" to "Malayalam Movies",
+                        "ta" to "Tamil Movies",
+                        "hi" to "Hindi Movies",
+                        "te" to "Telugu Movies",
+                        "kn" to "Kannada Movies",
+                    )
+                val regionalMovies = mediaPairs.filter { (dto, _) ->
+                    dto.type == BaseItemKind.MOVIE
+                }
+                val dedicatedLanguages =
+                    regional
+                        .mapNotNull { (code, title) ->
+                            val matches = regionalMovies.filter { (dto, _) ->
+                                dto.originalLanguage == code
+                            }
+                            if (matches.size < 3) return@mapNotNull null
+                            val (preview, all) =
+                                balance(matches, maxPerCollection = 3, sortByRating = true)
+                            addShelf("lang-$code", title, "", preview, all)
+                            code
+                        }
+                        .toSet()
+                val indian = regionalMovies.filter { (dto, _) ->
+                    val language = dto.originalLanguage
+                    language !in dedicatedLanguages &&
+                        (language in regional ||
+                            dto.productionLocations.orEmpty().any {
+                                it.equals("India", ignoreCase = true)
+                            })
+                }
+                if (indian.size >= 2) {
+                    val (preview, all) = balance(indian, maxPerCollection = 3, sortByRating = true)
+                    addShelf("indian-cinema", "Indian & Regional Cinema", "", preview, all)
+                }
+
+                val animeSeries = mediaPairs.filter { (dto, _) ->
+                    dto.type == BaseItemKind.SERIES && isAnime(dto)
+                }
+                if (animeSeries.size >= 2) {
+                    val (preview, all) =
+                        balance(animeSeries, maxPerCollection = 3, sortByRating = true)
+                    addShelf(
+                        "anime-series",
+                        "Anime Series",
+                        "Episodic anime in your library",
+                        preview,
+                        all,
+                    )
+                }
+
+                val animeMovies = mediaPairs.filter { (dto, _) ->
+                    dto.type == BaseItemKind.MOVIE && isAnime(dto)
+                }
+                if (animeMovies.size >= 3) {
+                    val (preview, all) =
+                        balance(animeMovies, maxPerCollection = 3, sortByRating = true)
+                    addShelf(
+                        "anime-movies",
+                        "Anime Movies",
+                        "Feature-length Japanese animation",
+                        preview,
+                        all,
+                    )
+                }
+
+                val tvShows = mediaPairs.filter { (dto, _) ->
+                    dto.type == BaseItemKind.SERIES && !isAnime(dto)
+                }
+                if (tvShows.size >= 2) {
+                    val (preview, all) = balance(tvShows, maxPerCollection = 3, sortByRating = true)
+                    addShelf("tv-shows", "TV Shows", "Series in your library", preview, all)
+                }
+
+                val moods =
+                    listOf(
+                        Triple(
+                            "superhero",
+                            "Superhero & Comic Book",
+                            "Caped crusaders & graphic novel adaptations",
+                        ) to
+                            mediaPairs.filter { (d, _) ->
+                                hasTag(
+                                    d,
+                                    "superhero",
+                                    "based on comic",
+                                    "marvel cinematic universe",
+                                    "dc extended universe",
+                                )
+                            },
+                        Triple(
+                            "action-thriller",
+                            "Action & Thriller",
+                            "High-octane fights, heists & suspense",
+                        ) to
+                            mediaPairs.filter { (d, _) ->
+                                hasGenre(d, "Action", "Action & Adventure", "Thriller") ||
+                                    hasTag(d, "martial arts")
+                            },
+                        Triple(
+                            "scifi-dystopia",
+                            "Sci-Fi & Dystopia",
+                            "Future worlds, tech & time travel",
+                        ) to
+                            mediaPairs.filter { (d, _) ->
+                                hasGenre(d, "Science Fiction", "Sci-Fi & Fantasy") ||
+                                    hasTag(d, "dystopia", "cyberpunk")
+                            },
+                        Triple(
+                            "crime-drama",
+                            "Crime & Drama",
+                            "Gritty stories & character studies",
+                        ) to mediaPairs.filter { (d, _) -> hasGenre(d, "Crime", "Drama") },
+                        Triple(
+                            "fantasy-adventure",
+                            "Fantasy & Adventure",
+                            "Epic quests & mythic worlds",
+                        ) to mediaPairs.filter { (d, _) -> hasGenre(d, "Fantasy", "Adventure") },
+                    )
+                var addedMoods = 0
+                for ((meta, pool) in moods) {
+                    if (addedMoods >= 4) break
+                    if (pool.size >= 3) {
+                        val (preview, all) =
+                            balance(pool, maxPerCollection = 2, sortByRating = true)
+                        if (preview.size >= 3) {
+                            addShelf(meta.first, meta.second, meta.third, preview, all)
+                            addedMoods++
+                        }
+                    }
+                }
+
+                val topRated = mediaPairs.filter { (d, _) -> (d.communityRating ?: 0f) >= 7.4f }
+                if (topRated.size >= 3) {
+                    val (preview, all) =
+                        balance(topRated, maxPerCollection = 2, sortByRating = true)
+                    addShelf(
+                        "top-rated",
+                        "Top Rated",
+                        "Highest-scoring titles in your library",
+                        preview,
+                        all,
+                    )
+                }
+
+                shelves.take(10)
+            }
         }
 
     override suspend fun getItemsByIds(ids: List<UUID>): List<FindroidItem> =

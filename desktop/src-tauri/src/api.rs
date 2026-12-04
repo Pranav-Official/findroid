@@ -9,6 +9,8 @@ use uuid::Uuid;
 
 const FIELDS: &str = "Overview,Genres,ProductionYear,OfficialRating,MediaSources,People,ChildCount,ParentId,SeriesId,SeriesPrimaryImageTag,ParentBackdropItemId,ParentBackdropImageTags,ProviderIds";
 
+const SHELF_FIELDS: &str = "Overview,Genres,Tags,ProductionLocations,DateCreated,ParentBackdropItemId,ParentBackdropImageTags";
+
 impl App {
     pub fn request(&self, p: &Profile, method: Method, path: &str) -> Result<RequestBuilder> {
         Ok(self
@@ -481,7 +483,12 @@ pub async fn browse(
     Ok(json!({"total":total,"items":items}))
 }
 
-async fn attach_collection_posters(app: &App, p: &Profile, collections: &mut [Value]) {
+async fn attach_collection_posters(
+    app: &App,
+    p: &Profile,
+    collections: &mut [Value],
+) -> std::collections::HashMap<String, String> {
+    let mut item_to_collection = std::collections::HashMap::new();
     let mut tasks = tokio::task::JoinSet::new();
     for (idx, col) in collections.iter().enumerate() {
         if let Some(cid) = col["Id"].as_str().map(str::to_owned) {
@@ -495,7 +502,6 @@ async fn attach_collection_posters(app: &App, p: &Profile, collections: &mut [Va
                         &[
                             ("ParentId", cid.as_str()),
                             ("UserId", profile_clone.user_id.as_str()),
-                            ("Limit", "8"),
                             ("Fields", "ParentBackdropItemId,ParentBackdropImageTags"),
                         ],
                     )
@@ -504,23 +510,32 @@ async fn attach_collection_posters(app: &App, p: &Profile, collections: &mut [Va
                     .map(|v| app_clone.list(&profile_clone, v))
                     .unwrap_or_default();
                 let mut posters: Vec<String> = Vec::new();
+                let mut member_ids: Vec<String> = Vec::new();
                 for child in children {
-                    if let Some(url) = child["Poster"]
-                        .as_str()
-                        .or_else(|| child["Frame"].as_str())
-                        .map(str::to_owned)
-                    {
-                        if !posters.contains(&url) {
-                            posters.push(url);
+                    if let Some(child_id) = child["Id"].as_str() {
+                        member_ids.push(child_id.to_owned());
+                    }
+                    if posters.len() < 8 {
+                        if let Some(url) = child["Poster"]
+                            .as_str()
+                            .or_else(|| child["Frame"].as_str())
+                            .map(str::to_owned)
+                        {
+                            if !posters.contains(&url) {
+                                posters.push(url);
+                            }
                         }
                     }
                 }
-                (idx, posters)
+                (idx, cid, posters, member_ids)
             });
         }
     }
     while let Some(res) = tasks.join_next().await {
-        if let Ok((idx, posters)) = res {
+        if let Ok((idx, cid, posters, member_ids)) = res {
+            for mid in member_ids {
+                item_to_collection.entry(mid).or_insert_with(|| cid.clone());
+            }
             if let Some(col) = collections.get_mut(idx) {
                 if !posters.is_empty() {
                     if col["Poster"].is_null() {
@@ -531,6 +546,406 @@ async fn attach_collection_posters(app: &App, p: &Profile, collections: &mut [Va
             }
         }
     }
+    item_to_collection
+}
+
+fn is_anime_item(item: &Value) -> bool {
+    let has_anime_tag = item["Tags"].as_array().is_some_and(|tags| {
+        tags.iter()
+            .any(|t| t.as_str().is_some_and(|s| s.eq_ignore_ascii_case("anime")))
+    });
+    if has_anime_tag {
+        return true;
+    }
+    let is_anim = item["Genres"]
+        .as_array()
+        .is_some_and(|g| g.iter().any(|x| x.as_str() == Some("Animation")));
+    let is_jp = item["OriginalLanguage"].as_str() == Some("ja")
+        || item["ProductionLocations"]
+            .as_array()
+            .is_some_and(|locs| locs.iter().any(|l| l.as_str() == Some("Japan")));
+    is_anim && is_jp
+}
+
+fn has_genre(item: &Value, names: &[&str]) -> bool {
+    item["Genres"].as_array().is_some_and(|g| {
+        g.iter()
+            .filter_map(Value::as_str)
+            .any(|x| names.iter().any(|n| x.eq_ignore_ascii_case(n)))
+    })
+}
+
+fn has_tag(item: &Value, names: &[&str]) -> bool {
+    item["Tags"].as_array().is_some_and(|t| {
+        t.iter()
+            .filter_map(Value::as_str)
+            .any(|x| names.iter().any(|n| x.eq_ignore_ascii_case(n)))
+    })
+}
+
+fn rating_of(item: &Value) -> f64 {
+    item["CommunityRating"].as_f64().unwrap_or(0.0)
+}
+
+fn balance_shelf(
+    mut pool: Vec<Value>,
+    membership: &std::collections::HashMap<String, String>,
+    max_per_collection: usize,
+    preview_limit: usize,
+    sort_by_rating: bool,
+) -> (Vec<Value>, Vec<Value>) {
+    if sort_by_rating {
+        pool.sort_by(|a, b| {
+            rating_of(b)
+                .partial_cmp(&rating_of(a))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+    }
+    let mut counts: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+    let mut preview = Vec::new();
+    for item in &pool {
+        if preview.len() >= preview_limit {
+            break;
+        }
+        if let Some(id) = item["Id"].as_str() {
+            if let Some(cid) = membership.get(id) {
+                let c = counts.entry(cid.as_str()).or_insert(0);
+                if *c >= max_per_collection {
+                    continue;
+                }
+                *c += 1;
+            }
+        }
+        preview.push(item.clone());
+    }
+    (preview, pool)
+}
+
+#[tauri::command]
+pub async fn library_shelves(app: State<'_, App>) -> Result<Value> {
+    let p = app.profile()?;
+    let user = p.user_id.as_str();
+    let media = async {
+        let mut media = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        let mut start = 0;
+        loop {
+            let offset = start.to_string();
+            let page = app
+                .get(
+                    &p,
+                    "Items",
+                    &[
+                        ("UserId", user),
+                        ("Recursive", "true"),
+                        ("IncludeItemTypes", "Movie,Series"),
+                        ("StartIndex", &offset),
+                        ("Limit", "250"),
+                        ("SortBy", "DateCreated,SortName"),
+                        ("SortOrder", "Descending"),
+                        ("Fields", SHELF_FIELDS),
+                    ],
+                )
+                .await?;
+            let total = page["TotalRecordCount"].as_u64();
+            let items = app.list(&p, page);
+            start += items.len();
+            let previous = media.len();
+            media.extend(items.into_iter().filter(|item| {
+                item["Id"]
+                    .as_str()
+                    .is_some_and(|id| seen.insert(id.to_owned()))
+            }));
+            if media.len() == previous || total.is_none_or(|count| start as u64 >= count) {
+                return Ok::<_, String>(media);
+            }
+        }
+    };
+    let col_query = [
+        ("UserId", user),
+        ("Recursive", "true"),
+        ("IncludeItemTypes", "BoxSet"),
+        ("SortBy", "SortName"),
+        ("SortOrder", "Ascending"),
+        ("Fields", FIELDS),
+    ];
+    let (media_res, col_res) = tokio::join!(media, app.get(&p, "Items", &col_query),);
+    let all_media = media_res?;
+    let mut collections = app.list(&p, col_res.unwrap_or(Value::Null));
+    let membership = attach_collection_posters(app.inner(), &p, &mut collections).await;
+
+    let mut shelves: Vec<Value> = Vec::new();
+    let mut push_shelf =
+        |id: &str, title: &str, subtitle: &str, preview: Vec<Value>, all: Vec<Value>| {
+            if all.is_empty() {
+                return;
+            }
+            shelves.push(json!({
+                "id": id,
+                "title": title,
+                "subtitle": subtitle,
+                "total": all.len(),
+                "items": preview,
+                "all": all,
+            }));
+        };
+
+    // 1. Collections
+    if !collections.is_empty() {
+        let preview = collections.iter().take(18).cloned().collect();
+        push_shelf(
+            "collections",
+            "Collections",
+            "Your curated franchise hubs",
+            preview,
+            collections,
+        );
+    }
+
+    // 2. Recently Added (franchise-balanced preview)
+    if !all_media.is_empty() {
+        let (preview, all) = balance_shelf(all_media.clone(), &membership, 3, 18, false);
+        push_shelf(
+            "recent",
+            "Recently Added",
+            "Latest arrivals in your library",
+            preview,
+            all,
+        );
+    }
+
+    // 3. English Movies (non-anime)
+    let english_movies: Vec<Value> = all_media
+        .iter()
+        .filter(|i| {
+            i["Type"].as_str() == Some("Movie")
+                && i["OriginalLanguage"].as_str() == Some("en")
+                && !is_anime_item(i)
+        })
+        .cloned()
+        .collect();
+    if english_movies.len() >= 3 {
+        let (preview, all) = balance_shelf(english_movies, &membership, 3, 18, true);
+        push_shelf(
+            "english-movies",
+            "English Movies",
+            "Live-action & Western cinema",
+            preview,
+            all,
+        );
+    }
+
+    // 4. Regional & Indian Cinema
+    let regional_langs = [
+        ("ml", "Malayalam Movies"),
+        ("ta", "Tamil Movies"),
+        ("hi", "Hindi Movies"),
+        ("te", "Telugu Movies"),
+        ("kn", "Kannada Movies"),
+    ];
+    let mut dedicated_languages = std::collections::HashSet::new();
+    for (code, label) in regional_langs {
+        let lang_items: Vec<Value> = all_media
+            .iter()
+            .filter(|i| {
+                i["Type"].as_str() == Some("Movie") && i["OriginalLanguage"].as_str() == Some(code)
+            })
+            .cloned()
+            .collect();
+        if lang_items.len() >= 3 {
+            dedicated_languages.insert(code);
+            let (preview, all) = balance_shelf(lang_items, &membership, 3, 18, true);
+            push_shelf(
+                &format!("lang-{code}"),
+                label,
+                "Regional cinema",
+                preview,
+                all,
+            );
+        }
+    }
+    {
+        let indian: Vec<Value> = all_media
+            .iter()
+            .filter(|i| {
+                let language = i["OriginalLanguage"].as_str().unwrap_or_default();
+                i["Type"].as_str() == Some("Movie")
+                    && !dedicated_languages.contains(language)
+                    && (matches!(language, "ml" | "ta" | "hi" | "te" | "kn")
+                        || i["ProductionLocations"].as_array().is_some_and(|l| {
+                            l.iter().any(|x| {
+                                x.as_str().is_some_and(|s| s.eq_ignore_ascii_case("India"))
+                            })
+                        }))
+            })
+            .cloned()
+            .collect();
+        if indian.len() >= 2 {
+            let (preview, all) = balance_shelf(indian, &membership, 3, 18, true);
+            push_shelf(
+                "indian-cinema",
+                "Indian & Regional Cinema",
+                "Malayalam, Tamil & more",
+                preview,
+                all,
+            );
+        }
+    }
+
+    // 5. Anime Series
+    let anime_series: Vec<Value> = all_media
+        .iter()
+        .filter(|i| i["Type"].as_str() == Some("Series") && is_anime_item(i))
+        .cloned()
+        .collect();
+    if anime_series.len() >= 2 {
+        let (preview, all) = balance_shelf(anime_series, &membership, 3, 18, true);
+        push_shelf(
+            "anime-series",
+            "Anime Series",
+            "Episodic anime in your library",
+            preview,
+            all,
+        );
+    }
+
+    // 6. Anime Movies
+    let anime_movies: Vec<Value> = all_media
+        .iter()
+        .filter(|i| i["Type"].as_str() == Some("Movie") && is_anime_item(i))
+        .cloned()
+        .collect();
+    if anime_movies.len() >= 3 {
+        let (preview, all) = balance_shelf(anime_movies, &membership, 3, 18, true);
+        push_shelf(
+            "anime-movies",
+            "Anime Movies",
+            "Feature-length Japanese animation",
+            preview,
+            all,
+        );
+    }
+
+    // 7. TV Shows (non-anime)
+    let tv_shows: Vec<Value> = all_media
+        .iter()
+        .filter(|i| i["Type"].as_str() == Some("Series") && !is_anime_item(i))
+        .cloned()
+        .collect();
+    if tv_shows.len() >= 2 {
+        let (preview, all) = balance_shelf(tv_shows, &membership, 3, 18, true);
+        push_shelf(
+            "tv-shows",
+            "TV Shows",
+            "Series in your library",
+            preview,
+            all,
+        );
+    }
+
+    // 8. Dynamic Mood / Genre Shelves (capped at 4 strongest, franchise-balanced max 2 per collection)
+    let mood_candidates: Vec<(&str, &str, &str, Vec<Value>)> = vec![
+        (
+            "superhero",
+            "Superhero & Comic Book",
+            "Caped crusaders & graphic novel adaptations",
+            all_media
+                .iter()
+                .filter(|i| {
+                    has_tag(
+                        i,
+                        &[
+                            "superhero",
+                            "based on comic",
+                            "marvel cinematic universe",
+                            "dc extended universe",
+                        ],
+                    )
+                })
+                .cloned()
+                .collect(),
+        ),
+        (
+            "action-thriller",
+            "Action & Thriller",
+            "High-octane fights, heists & suspense",
+            all_media
+                .iter()
+                .filter(|i| {
+                    has_genre(i, &["Action", "Action & Adventure", "Thriller"])
+                        || has_tag(i, &["martial arts"])
+                })
+                .cloned()
+                .collect(),
+        ),
+        (
+            "scifi-dystopia",
+            "Sci-Fi & Dystopia",
+            "Future worlds, tech & time travel",
+            all_media
+                .iter()
+                .filter(|i| {
+                    has_genre(i, &["Science Fiction", "Sci-Fi & Fantasy"])
+                        || has_tag(i, &["dystopia", "cyberpunk"])
+                })
+                .cloned()
+                .collect(),
+        ),
+        (
+            "crime-drama",
+            "Crime & Drama",
+            "Gritty stories & character studies",
+            all_media
+                .iter()
+                .filter(|i| has_genre(i, &["Crime", "Drama"]))
+                .cloned()
+                .collect(),
+        ),
+        (
+            "fantasy-adventure",
+            "Fantasy & Adventure",
+            "Epic quests & mythic worlds",
+            all_media
+                .iter()
+                .filter(|i| has_genre(i, &["Fantasy", "Adventure"]))
+                .cloned()
+                .collect(),
+        ),
+    ];
+
+    let mut added_moods = 0;
+    for (id, title, subtitle, pool) in mood_candidates {
+        if added_moods >= 4 {
+            break;
+        }
+        if pool.len() >= 3 {
+            let (preview, all) = balance_shelf(pool, &membership, 2, 18, true);
+            if preview.len() >= 3 {
+                push_shelf(id, title, subtitle, preview, all);
+                added_moods += 1;
+            }
+        }
+    }
+
+    // 9. Top Rated
+    let top_rated: Vec<Value> = all_media
+        .iter()
+        .filter(|i| rating_of(i) >= 7.4)
+        .cloned()
+        .collect();
+    if top_rated.len() >= 3 {
+        let (preview, all) = balance_shelf(top_rated, &membership, 2, 18, true);
+        push_shelf(
+            "top-rated",
+            "Top Rated",
+            "Highest-scoring titles in your library",
+            preview,
+            all,
+        );
+    }
+
+    shelves.truncate(10);
+    Ok(json!({ "shelves": shelves, "totalTitles": all_media.len() }))
 }
 
 #[tauri::command]

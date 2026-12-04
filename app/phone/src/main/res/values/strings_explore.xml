@@ -1,0 +1,22 @@
+<resources>
+    <string name="explore_tab">Explore</string>
+    <string name="explore_all_titles">All titles</string>
+    <string name="explore_folders">Folders</string>
+    <string name="explore_favorites">Favorites</string>
+    <string name="explore_see_all">See all</string>
+    <string name="explore_back">Back</string>
+    <string name="explore_no_matching">No matching titles</string>
+    <string name="explore_library_order">Library order</string>
+    <string name="explore_sort_title">Title</string>
+    <string name="explore_sort_year">Release year</string>
+    <string name="explore_sort_rating">Rating</string>
+    <string name="explore_reverse_order">Reverse</string>
+    <string name="explore_default_order">Default</string>
+    <string name="explore_z_to_a">Z–A</string>
+    <string name="explore_a_to_z">A–Z</string>
+    <string name="explore_newest">Newest</string>
+    <string name="explore_oldest">Oldest</string>
+    <string name="explore_highest">Highest first</string>
+    <string name="explore_lowest">Lowest first</string>
+    <string name="explore_unwatched">Unwatched</string>
+</resources>

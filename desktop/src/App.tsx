@@ -34,6 +34,7 @@ import {
   Keyboard,
   Listing,
   Login,
+  OpenTitle,
   PlayButton,
   Shelf,
   StateMessage,
@@ -62,6 +63,8 @@ import {
   type IncomingCommand,
   type IncomingPlay,
   type Item,
+  type LibraryShelf,
+  type LibraryShelvesResponse,
   type Page,
   type Preferences,
   type RemoteSession,
@@ -816,9 +819,16 @@ function Browse({
   refresh: number;
   notify?: (s: string) => void;
 }) {
+  const EXPLORE_KEY = '__explore__';
   const COLLECTIONS_KEY = '__collections__';
-  const [parent, setParent] = useState<string>();
+  const [parent, setParent] = useState<string | undefined>(() =>
+    !search && !favorite ? EXPLORE_KEY : undefined,
+  );
   const [creatingCollection, setCreatingCollection] = useState(false);
+  const [shelvesData, setShelvesData] = useState<LibraryShelvesResponse>();
+  const [shelvesBusy, setShelvesBusy] = useState(true);
+  const [shelvesError, setShelvesError] = useState('');
+  const [expandedShelfId, setExpandedShelfId] = useState<string | null>(null);
   const [query, setQuery] = useState(initialQuery ?? '');
   useEffect(() => {
     if (search && initialQuery) setQuery(initialQuery);
@@ -833,12 +843,40 @@ function Browse({
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
   const loadMoreRef = useRef<HTMLDivElement>(null);
+  const isExplore = !search && !favorite && parent === EXPLORE_KEY;
   const isCollections = parent === COLLECTIONS_KEY;
+  const exploreScroll = useRef(0);
+  const exploreOrigin = useRef<string>(undefined);
+  function closeShelf() {
+    setExpandedShelfId(null);
+    requestAnimationFrame(() => {
+      if (exploreOrigin.current) focusTarget(exploreOrigin.current);
+      document.querySelector('.content')?.scrollTo(0, exploreScroll.current);
+    });
+  }
   const hasMore = !!page && page.items.length < (page.total ?? 0);
-  const visibleLibraries = (libraries ?? []).filter(
-    (lib) => lib.Name.toLowerCase() !== 'collections',
-  );
+  const visibleLibraries = (libraries ?? []).filter((lib) => lib.Name.toLowerCase() !== 'collections');
   useEffect(() => {
+    if (!isExplore) return;
+    let current = true;
+    setShelvesBusy(true);
+    setShelvesError('');
+    void call<LibraryShelvesResponse>('library_shelves')
+      .then((res) => {
+        if (current) setShelvesData(res);
+      })
+      .catch((e) => {
+        if (current) setShelvesError(message(e));
+      })
+      .finally(() => {
+        if (current) setShelvesBusy(false);
+      });
+    return () => {
+      current = false;
+    };
+  }, [isExplore, refresh, retry]);
+  useEffect(() => {
+    if (isExplore) return;
     if (search && !query.trim()) {
       setPage(undefined);
       setBusy(false);
@@ -887,7 +925,7 @@ function Browse({
       current = false;
       clearTimeout(timer);
     };
-  }, [parent, query, search, start, favorite, sort, order, unwatched, refresh, retry]);
+  }, [isExplore, parent, query, search, start, favorite, sort, order, unwatched, refresh, retry]);
   useEffect(() => {
     const sentinel = loadMoreRef.current;
     if (!sentinel || !hasMore || busy || error || !page) return;
@@ -927,7 +965,11 @@ function Browse({
     <section
       className={'page browse' + (favorite ? ' favorites' : '')}
       onKeyDown={(event) => {
-        if (keyboard && isBackKey(event.key)) {
+        if (expandedShelfId && isBackKey(event.key)) {
+          event.preventDefault();
+          event.stopPropagation();
+          closeShelf();
+        } else if (keyboard && isBackKey(event.key)) {
           event.preventDefault();
           closeKeyboard();
         }
@@ -971,25 +1013,30 @@ function Browse({
         <div className="browse-toolbar">
           {!favorite && (
             <ChoiceList
-              values={['All titles', 'Collections', ...visibleLibraries.map((i) => i.Name)]}
+              values={['Explore', 'All titles', 'Collections', ...visibleLibraries.map((i) => i.Name)]}
               active={
-                isCollections
-                  ? 'Collections'
-                  : (visibleLibraries.find((i) => i.Id === parent)?.Name ?? 'All titles')
+                isExplore
+                  ? 'Explore'
+                  : isCollections
+                    ? 'Collections'
+                    : (visibleLibraries.find((i) => i.Id === parent)?.Name ?? 'All titles')
               }
               onChange={(name) =>
-                reset(() =>
+                reset(() => {
+                  setExpandedShelfId(null);
                   setParent(
-                    name === 'Collections'
-                      ? COLLECTIONS_KEY
-                      : visibleLibraries.find((i) => i.Name === name)?.Id,
-                  ),
-                )
+                    name === 'Explore'
+                      ? EXPLORE_KEY
+                      : name === 'Collections'
+                        ? COLLECTIONS_KEY
+                        : visibleLibraries.find((i) => i.Name === name)?.Id,
+                  );
+                })
               }
             />
           )}
           <div className="browse-options" data-focus-row>
-            {isCollections && (
+            {(isCollections || isExplore) && (
               <button
                 className="pill primary collection-new-btn"
                 data-focus-id="new-collection"
@@ -999,64 +1046,204 @@ function Browse({
                 New collection
               </button>
             )}
-            <button
-              className="choice"
-              data-initial
-              onClick={() => reset(() => setSort(sorts[(sortIndex + 1) % sorts.length][0]))}
-            >
-              <ArrowUpDown aria-hidden="true" />
-              {sorts[sortIndex][1]}
-            </button>
-            <button
-              className="choice"
-              aria-label={`Sort order: ${order}`}
-              onClick={() => reset(() => setOrder((o) => (o === 'Ascending' ? 'Descending' : 'Ascending')))}
-            >
-              {order === 'Ascending' ? <ArrowUp aria-hidden="true" /> : <ArrowDown aria-hidden="true" />}
-              {order === 'Ascending' ? 'A–Z' : 'Z–A'}
-            </button>
-            {!isCollections && (
-              <button
-                className="choice"
-                aria-pressed={unwatched}
-                onClick={() => reset(() => setUnwatched(!unwatched))}
-              >
-                <EyeOff aria-hidden="true" />
-                Unwatched
-              </button>
+            {(!isExplore || expandedShelfId) && (
+              <>
+                <button
+                  className="choice"
+                  data-initial={!isExplore || undefined}
+                  onClick={() => reset(() => setSort(sorts[(sortIndex + 1) % sorts.length][0]))}
+                >
+                  <ArrowUpDown aria-hidden="true" />
+                  {sorts[sortIndex][1]}
+                </button>
+                <button
+                  className="choice"
+                  aria-label={`Sort order: ${order}`}
+                  onClick={() =>
+                    reset(() => setOrder((o) => (o === 'Ascending' ? 'Descending' : 'Ascending')))
+                  }
+                >
+                  {order === 'Ascending' ? (
+                    <ArrowUp aria-hidden="true" />
+                  ) : (
+                    <ArrowDown aria-hidden="true" />
+                  )}
+                  {order === 'Ascending' ? 'A–Z' : 'Z–A'}
+                </button>
+                {!isCollections && (
+                  <button
+                    className="choice"
+                    aria-pressed={unwatched}
+                    onClick={() => reset(() => setUnwatched(!unwatched))}
+                  >
+                    <EyeOff aria-hidden="true" />
+                    Unwatched
+                  </button>
+                )}
+              </>
             )}
           </div>
         </div>
       )}
-      {busy && !page && <StateMessage title={isCollections ? 'Loading collections…' : 'Loading titles…'} />}
-      {error && (
-        <StateMessage
-          title="Couldn’t load titles"
-          body={error}
-          action={
-            <button className="pill secondary" onClick={() => setRetry((x) => x + 1)}>
-              Retry
-            </button>
+      {isExplore ? (
+        (() => {
+          const activeShelf: LibraryShelf | undefined = expandedShelfId
+            ? shelvesData?.shelves.find((s) => s.id === expandedShelfId)
+            : undefined;
+          if (shelvesBusy && !shelvesData) {
+            return <StateMessage title="Organizing your library…" />;
           }
-        />
+          if (shelvesError) {
+            return (
+              <StateMessage
+                title="Couldn’t load library shelves"
+                body={shelvesError}
+                action={
+                  <button className="pill secondary" onClick={() => setRetry((x) => x + 1)}>
+                    Retry
+                  </button>
+                }
+              />
+            );
+          }
+          if (activeShelf) {
+            const filtered = unwatched
+              ? activeShelf.all.filter((i) => !i.UserData?.Played)
+              : activeShelf.all;
+            const sorted = [...filtered].sort((a, b) => {
+              const dir = order === 'Ascending' ? 1 : -1;
+              if (sort === 'ProductionYear') {
+                return ((a.ProductionYear ?? 9999) - (b.ProductionYear ?? 9999)) * dir;
+              }
+              if (sort === 'CommunityRating') {
+                return ((a.CommunityRating ?? 0) - (b.CommunityRating ?? 0)) * dir;
+              }
+              if (sort === 'DateCreated') {
+                return (a.DateCreated ?? '').localeCompare(b.DateCreated ?? '') * dir;
+              }
+              return a.Name.localeCompare(b.Name) * dir;
+            });
+            return (
+              <div className="explore-expanded">
+                <div className="explore-expanded-head">
+                  <button
+                    type="button"
+                    className="pill secondary"
+                    data-focus-id="explore-back"
+                    onClick={closeShelf}
+                  >
+                    <ArrowLeft />
+                    Back to Explore
+                  </button>
+                  <div className="explore-expanded-title">
+                    <h2>{activeShelf.title}</h2>
+                    <span className="collection-count-pill">{sorted.length}</span>
+                  </div>
+                </div>
+                {sorted.length ? (
+                  <Listing items={sorted} onOpen={onOpen} name={activeShelf.title} />
+                ) : (
+                  <StateMessage title="No matching titles" />
+                )}
+              </div>
+            );
+          }
+          const shelves = shelvesData?.shelves ?? [];
+          if (!shelves.length) {
+            return (
+              <StateMessage
+                title="No Explore shelves yet"
+                body="Browse All titles or open a library folder."
+              />
+            );
+          }
+          return (
+            <div className="explore-shelves">
+              {shelves.map((shelf) => (
+                <section key={shelf.id} className="explore-shelf">
+                  <div className="explore-shelf-head">
+                    <div className="explore-shelf-copy">
+                      <h2>
+                        {shelf.title}
+                        <span className="collection-count-pill">{shelf.total}</span>
+                      </h2>
+                      {shelf.subtitle && <p>{shelf.subtitle}</p>}
+                    </div>
+                    <button
+                      type="button"
+                      className="explore-see-all"
+                      data-focus-id={'explore-all-' + shelf.id}
+                      onClick={() => {
+                        if (shelf.id === 'collections') {
+                          reset(() => setParent(COLLECTIONS_KEY));
+                        } else {
+                          exploreScroll.current = document.querySelector('.content')?.scrollTop ?? 0;
+                          exploreOrigin.current = 'explore-all-' + shelf.id;
+                          setExpandedShelfId(shelf.id);
+                          requestAnimationFrame(() => focusTarget('explore-back'));
+                        }
+                      }}
+                    >
+                      See all
+                      <ArrowRight aria-hidden="true" />
+                    </button>
+                  </div>
+                  <div className="shelf-track explore-track" data-focus-row>
+                    {shelf.items.map((item) => (
+                      <OpenTitle
+                        key={shelf.id + ':' + item.Id}
+                        item={item}
+                        focusId={'explore-' + shelf.id + ':' + item.Id}
+                        onOpen={() => onOpen(item)}
+                      />
+                    ))}
+                  </div>
+                </section>
+              ))}
+            </div>
+          );
+        })()
+      ) : (
+        <>
+          {busy && !page && (
+            <StateMessage title={isCollections ? 'Loading collections…' : 'Loading titles…'} />
+          )}
+          {error && (
+            <StateMessage
+              title="Couldn’t load titles"
+              body={error}
+              action={
+                <button className="pill secondary" onClick={() => setRetry((x) => x + 1)}>
+                  Retry
+                </button>
+              }
+            />
+          )}
+          {page &&
+            (page.items.length ? (
+              <Listing items={page.items} onOpen={onOpen} name={heading} />
+            ) : isCollections ? (
+              <StateMessage
+                title="No collections yet"
+                body="Group movies and TV shows into franchise collections like Star Wars or Pokémon."
+                action={
+                  <button className="pill primary" onClick={() => setCreatingCollection(true)}>
+                    <Plus />
+                    Create collection
+                  </button>
+                }
+              />
+            ) : (
+              <StateMessage title="No matching titles" />
+            ))}
+          {hasMore && <div ref={loadMoreRef} className="seerr-page-end" aria-hidden="true" />}
+          {busy && page && (
+            <p className="seerr-hint" role="status">
+              Loading more titles…
+            </p>
+          )}
+        </>
       )}
-      {page &&
-        (page.items.length ? (
-          <Listing items={page.items} onOpen={onOpen} name={heading} />
-        ) : isCollections ? (
-          <StateMessage
-            title="No collections yet"
-            body="Group movies and TV shows into franchise collections like Star Wars or Pokémon."
-            action={
-              <button className="pill primary" onClick={() => setCreatingCollection(true)}>
-                <Plus />
-                Create collection
-              </button>
-            }
-          />
-        ) : (
-          <StateMessage title="No matching titles" />
-        ))}
       {creatingCollection && (
         <CollectionTitlesModal
           mode="create"
@@ -1064,12 +1251,6 @@ function Browse({
           onClose={() => setCreatingCollection(false)}
           notify={notify ?? (() => {})}
         />
-      )}
-      {hasMore && <div ref={loadMoreRef} className="seerr-page-end" aria-hidden="true" />}
-      {busy && page && (
-        <p className="seerr-hint" role="status">
-          Loading more titles…
-        </p>
       )}
     </section>
   );
