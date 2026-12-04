@@ -832,7 +832,9 @@ function Browse({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
+  const loadMoreRef = useRef<HTMLDivElement>(null);
   const isCollections = parent === COLLECTIONS_KEY;
+  const hasMore = !!page && page.items.length < (page.total ?? 0);
   const visibleLibraries = (libraries ?? []).filter(
     (lib) => lib.Name.toLowerCase() !== 'collections',
   );
@@ -886,6 +888,21 @@ function Browse({
       clearTimeout(timer);
     };
   }, [parent, query, search, start, favorite, sort, order, unwatched, refresh, retry]);
+  useEffect(() => {
+    const sentinel = loadMoreRef.current;
+    if (!sentinel || !hasMore || busy || error || !page) return;
+    const scrollRoot = sentinel.closest('.content');
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setStart(page.items.length);
+        }
+      },
+      { root: scrollRoot, rootMargin: '480px 0px' },
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [hasMore, busy, error, page]);
   function reset(action: () => void) {
     setPage(undefined);
     setStart(0);
@@ -1048,11 +1065,11 @@ function Browse({
           notify={notify ?? (() => {})}
         />
       )}
-      {page && page.items.length < (page.total ?? 0) && (
-        <button className="pill secondary more" disabled={busy} onClick={() => setStart(page.items.length)}>
-          {busy ? 'Loading…' : 'Load more'}
-          <ArrowRight />
-        </button>
+      {hasMore && <div ref={loadMoreRef} className="seerr-page-end" aria-hidden="true" />}
+      {busy && page && (
+        <p className="seerr-hint" role="status">
+          Loading more titles…
+        </p>
       )}
     </section>
   );
