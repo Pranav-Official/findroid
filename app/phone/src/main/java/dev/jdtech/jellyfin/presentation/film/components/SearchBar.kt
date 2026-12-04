@@ -2,17 +2,20 @@ package dev.jdtech.jellyfin.presentation.film.components
 
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -23,6 +26,8 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.CircularProgressIndicator
@@ -31,6 +36,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SearchBar
 import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.SearchBarState
@@ -44,16 +50,25 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -73,7 +88,6 @@ import dev.jdtech.jellyfin.presentation.seerr.seerrMeta
 import dev.jdtech.jellyfin.presentation.utils.GridCellsAdaptiveWithMinColumns
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 @Composable
@@ -84,22 +98,64 @@ fun FilmSearchBar(
     modifier: Modifier = Modifier,
     paddingStart: Dp = 0.dp,
     paddingEnd: Dp = 0.dp,
+    onClose: (() -> Unit)? = null,
+    onViewRequests: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
-    val ime = LocalSoftwareKeyboardController.current
+    val searchFocus = remember { FocusRequester() }
+    var focusOnOpen by rememberSaveable { mutableStateOf(true) }
+    LaunchedEffect(searchBarState.targetValue) {
+        if (searchBarState.targetValue == SearchBarValue.Collapsed) focusOnOpen = true
+    }
+    if (onClose != null) {
+        LaunchedEffect(searchBarState.currentValue) {
+            if (searchBarState.currentValue == SearchBarValue.Collapsed) onClose()
+        }
+    }
     val seerrViewModel: SeerrViewModel = hiltViewModel()
     val seerr by seerrViewModel.state.collectAsStateWithLifecycle()
-    var showAll by remember { mutableStateOf(false) }
     val textFieldState = rememberTextFieldState()
-
-    // The search bar expansion is owned by [searchBarState]; this is only used for the
-    // collapsed bar's padding animation and the leading icon.
+    val query = textFieldState.text.toString().trim()
+    var showAll by rememberSaveable(query) { mutableStateOf(false) }
+    val selected = seerr.selected
+    val connection = seerr.connection
+    val grid = rememberLazyGridState()
     val expanded = searchBarState.targetValue == SearchBarValue.Expanded
-    LaunchedEffect(seerr.connection, expanded) {
-        val query = textFieldState.text.toString().trim()
-        if (expanded && seerr.connection != null && query.isNotEmpty() && seerr.query != query) {
+
+    var dispatchedLibraryQuery by remember { mutableStateOf(state.query) }
+    fun dispatchSearch(retryErrors: Boolean = false) {
+        if (dispatchedLibraryQuery != query || (retryErrors && state.error)) {
+            dispatchedLibraryQuery = query
+            onAction(SearchAction.Search(query))
+        }
+        val latestSeerr = seerrViewModel.state.value
+        if (
+            latestSeerr.connection != null &&
+                query.isNotEmpty() &&
+                (latestSeerr.query != query || (retryErrors && latestSeerr.error.isNotEmpty()))
+        ) {
             seerrViewModel.search(query)
         }
+    }
+
+    LaunchedEffect(query, expanded, connection, selected?.key) {
+        if (!expanded || selected != null) return@LaunchedEffect
+        if (query.isNotEmpty()) {
+            delay(minOf(50L + query.length * 50L, 300L).milliseconds)
+        }
+        dispatchSearch()
+    }
+    var displayedQuery by rememberSaveable { mutableStateOf(query) }
+    LaunchedEffect(query) {
+        if (displayedQuery != query) {
+            displayedQuery = query
+            grid.requestScrollToItem(0)
+        }
+    }
+
+    fun setLibraryExpanded(expanded: Boolean) {
+        showAll = expanded
+        grid.requestScrollToItem(0)
     }
 
     val searchBarPaddingStart by
@@ -114,94 +170,147 @@ fun FilmSearchBar(
             label = "search_bar_padding_end",
         )
 
-    LaunchedEffect(textFieldState) {
-        snapshotFlow { textFieldState.text.toString() }
-            .collectLatest { query ->
-                showAll = false
-                if (query.isNotBlank()) {
-                    // Debounce scales with input length. Max debounce of 300ms.
-                    delay(minOf(50L + (query.count() * 50L), 300L).milliseconds)
-                }
-                onAction(SearchAction.Search(query.trim()))
-                if (query.isNotBlank()) seerrViewModel.search(query.trim())
-            }
+    if (selected != null && connection != null) {
+        BackHandler { seerrViewModel.closeTitle() }
+        Surface(
+            modifier
+                .fillMaxSize()
+                .zIndex(1f)
+                .windowInsetsPadding(
+                    WindowInsets.safeDrawing.only(
+                        WindowInsetsSides.Top +
+                            WindowInsetsSides.Horizontal +
+                            WindowInsetsSides.Bottom,
+                    ),
+                ),
+        ) {
+            SeerrDetails(
+                selected,
+                seerr,
+                connection,
+                seerrViewModel,
+                onViewRequests?.let { openRequests ->
+                    {
+                        seerrViewModel.closeTitle()
+                        openRequests()
+                    }
+                },
+            )
+        }
+        return
     }
 
-    val inputField: @Composable () -> Unit = {
-        SearchBarDefaults.InputField(
-            textFieldState = textFieldState,
-            searchBarState = searchBarState,
-            onSearch = { ime?.hide() },
-            placeholder = {
-                Text(
-                    text = stringResource(FilmR.string.search_placeholder),
-                    overflow = TextOverflow.Ellipsis,
-                    maxLines = 1,
+    if (onClose == null) {
+        SearchBar(
+            state = searchBarState,
+            inputField = {
+                SearchBarDefaults.InputField(
+                    textFieldState = textFieldState,
+                    searchBarState = searchBarState,
+                    onSearch = { dispatchSearch(retryErrors = true) },
+                    placeholder = { Text(stringResource(FilmR.string.search_placeholder)) },
+                    leadingIcon = { Icon(painterResource(CoreR.drawable.ic_search), null) },
                 )
             },
-            leadingIcon = {
-                AnimatedContent(targetState = expanded, label = "search_to_back") { targetExpanded
-                    ->
-                    if (targetExpanded) {
-                        IconButton(
-                            onClick = { scope.launch { searchBarState.animateToCollapsed() } },
-                        ) {
-                            Icon(
-                                painter = painterResource(CoreR.drawable.ic_arrow_left),
-                                contentDescription = stringResource(R.string.unified_search_back),
-                            )
-                        }
-                    } else {
-                        Icon(
-                            painter = painterResource(CoreR.drawable.ic_search),
-                            contentDescription = null,
-                        )
-                    }
-                }
-            },
-            trailingIcon = {
-                if (textFieldState.text.isNotEmpty()) {
-                    IconButton(onClick = { textFieldState.clearText() }) {
-                        Icon(
-                            painter = painterResource(CoreR.drawable.ic_x),
-                            contentDescription = stringResource(R.string.seerr_clear),
-                        )
-                    }
-                }
-            },
+            modifier =
+                modifier
+                    .zIndex(1f)
+                    .windowInsetsPadding(SearchBarDefaults.windowInsets)
+                    .padding(start = searchBarPaddingStart, end = searchBarPaddingEnd),
         )
     }
 
-    SearchBar(
+    ExpandedFullScreenSearchBar(
         state = searchBarState,
-        inputField = inputField,
-        modifier =
-            modifier
-                .zIndex(1f) // Render the search bar above other content
-                .windowInsetsPadding(SearchBarDefaults.windowInsets)
-                .padding(start = searchBarPaddingStart, end = searchBarPaddingEnd),
-    )
-
-    ExpandedFullScreenSearchBar(state = searchBarState, inputField = inputField) {
-        val selected = seerr.selected
-        val connection = seerr.connection
-        val query = textFieldState.text.toString().trim()
-        val grid = rememberLazyGridState()
-        BackHandler(selected != null || showAll) {
-            if (selected != null) seerrViewModel.closeTitle() else showAll = false
+        inputField = {
+            val dismissInput = dismissSearchInput()
+            val submit = {
+                dispatchSearch(retryErrors = true)
+                grid.requestScrollToItem(0)
+                dismissInput()
+            }
+            OutlinedTextField(
+                state = textFieldState,
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                        .focusRequester(searchFocus)
+                        .onPreviewKeyEvent { event ->
+                            if (event.key != Key.Enter && event.key != Key.NumPadEnter) {
+                                false
+                            } else {
+                                if (event.type == KeyEventType.KeyUp) submit()
+                                true
+                            }
+                        },
+                placeholder = {
+                    Text(
+                        stringResource(FilmR.string.search_placeholder),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                leadingIcon = {
+                    IconButton(
+                        onClick = {
+                            dismissInput()
+                            if (onClose != null) onClose()
+                            else scope.launch { searchBarState.animateToCollapsed() }
+                        },
+                    ) {
+                        Icon(
+                            painterResource(CoreR.drawable.ic_arrow_left),
+                            stringResource(R.string.unified_search_back),
+                        )
+                    }
+                },
+                trailingIcon = {
+                    if (textFieldState.text.isNotEmpty()) {
+                        Row {
+                            IconButton(
+                                onClick = {
+                                    textFieldState.clearText()
+                                    searchFocus.requestFocus()
+                                },
+                            ) {
+                                Icon(
+                                    painterResource(CoreR.drawable.ic_x),
+                                    stringResource(R.string.seerr_clear),
+                                )
+                            }
+                            IconButton(onClick = submit, enabled = query.isNotEmpty()) {
+                                Icon(
+                                    painterResource(CoreR.drawable.ic_search),
+                                    stringResource(CoreR.string.search),
+                                )
+                            }
+                        }
+                    }
+                },
+                shape = RoundedCornerShape(16.dp),
+                lineLimits = TextFieldLineLimits.SingleLine,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                onKeyboardAction = { submit() },
+            )
+        },
+    ) {
+        val dismissInput = dismissSearchInput()
+        val ime = LocalSoftwareKeyboardController.current
+        if (focusOnOpen) {
+            LaunchedEffect(Unit) {
+                searchFocus.requestFocus()
+                ime?.show()
+                focusOnOpen = false
+            }
         }
-        if (selected != null && connection != null) {
-            SeerrDetails(selected, seerr, connection, seerrViewModel)
-            return@ExpandedFullScreenSearchBar
-        }
+        BackHandler(showAll) { setLibraryExpanded(false) }
 
         val libraryLoading = state.loading || state.query != query
         val libraryItems = if (libraryLoading || state.error) emptyList() else state.items
         val openLibraryItem: (FindroidItem) -> Unit = {
-            ime?.hide()
+            dismissInput()
             onAction(SearchAction.OnItemClick(it))
         }
-        LaunchedEffect(query, showAll) { grid.requestScrollToItem(0) }
 
         LazyVerticalGrid(
             columns = GridCellsAdaptiveWithMinColumns(minSize = 138.dp, minColumns = 2),
@@ -229,8 +338,8 @@ fun FilmSearchBar(
                                 {
                                     TextButton(
                                         onClick = {
-                                            showAll = !showAll
-                                            ime?.hide()
+                                            setLibraryExpanded(!showAll)
+                                            dismissInput()
                                         },
                                     ) {
                                         Text(
@@ -323,7 +432,7 @@ fun FilmSearchBar(
                         items(seerr.titles, key = { "seerr-" + it.key }) { title ->
                             Column(
                                 Modifier.clip(RoundedCornerShape(12.dp)).clickable {
-                                    ime?.hide()
+                                    dismissInput()
                                     seerrViewModel.open(title)
                                 },
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -351,6 +460,16 @@ fun FilmSearchBar(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun dismissSearchInput(): () -> Unit {
+    val input = LocalSoftwareKeyboardController.current
+    val focus = LocalFocusManager.current
+    return {
+        input?.hide()
+        focus.clearFocus()
     }
 }
 

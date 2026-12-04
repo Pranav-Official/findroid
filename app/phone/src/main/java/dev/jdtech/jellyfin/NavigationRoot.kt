@@ -43,6 +43,8 @@ import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import androidx.window.core.layout.WindowSizeClass
 import dev.jdtech.jellyfin.core.R as CoreR
+import dev.jdtech.jellyfin.film.presentation.search.SearchAction
+import dev.jdtech.jellyfin.film.presentation.search.SearchViewModel
 import dev.jdtech.jellyfin.models.CollectionType
 import dev.jdtech.jellyfin.models.FindroidBoxSet
 import dev.jdtech.jellyfin.models.FindroidCollection
@@ -70,6 +72,7 @@ import dev.jdtech.jellyfin.presentation.film.MovieScreen
 import dev.jdtech.jellyfin.presentation.film.PersonScreen
 import dev.jdtech.jellyfin.presentation.film.SeasonScreen
 import dev.jdtech.jellyfin.presentation.film.ShowScreen
+import dev.jdtech.jellyfin.presentation.film.components.FilmSearchBar
 import dev.jdtech.jellyfin.presentation.seerr.SeerrScreen
 import dev.jdtech.jellyfin.presentation.settings.AboutScreen
 import dev.jdtech.jellyfin.presentation.settings.SettingsFileEditScreen
@@ -303,10 +306,6 @@ private fun MainNavigation(
     val entryProvider = entryProvider {
         mainEntries(
             navigator = navigator,
-            onSearchClick = {
-                scope.launch { searchBarState.animateToExpanded() }
-                navigator.navigate(MediaRoute)
-            },
             onConnectClick = {
                 connectViewModel.refresh()
                 showConnectSheet = true
@@ -512,7 +511,6 @@ private fun EntryProviderScope<NavKey>.setupEntries(
 
 private fun EntryProviderScope<NavKey>.mainEntries(
     navigator: Navigator,
-    onSearchClick: () -> Unit,
     onConnectClick: () -> Unit,
     hasConnectDevices: Boolean,
     searchBarState: SearchBarState,
@@ -540,7 +538,7 @@ private fun EntryProviderScope<NavKey>.mainEntries(
                         ),
                     )
                 },
-            onSearchClick = dropUnlessResumed { onSearchClick() },
+            onSearchClick = dropUnlessResumed { navigator.navigate(SearchRoute) },
             onBrowseClick = dropUnlessResumed { navigator.navigate(MediaRoute) },
             onSettingsClick =
                 dropUnlessResumed {
@@ -557,9 +555,36 @@ private fun EntryProviderScope<NavKey>.mainEntries(
             onItemClick = resumedAction { item -> navigateToItem(navigator, item) },
             onFavoritesClick = dropUnlessResumed { navigator.navigate(FavoritesRoute) },
             searchBarState = searchBarState,
+            onViewRequests = dropUnlessResumed { navigator.navigate(SeerrRequestsRoute) },
         )
     }
-    entry<DiscoverRoute> { SeerrScreen() }
+    entry<DiscoverRoute> {
+        SeerrScreen(onSearchClick = dropUnlessResumed { navigator.navigate(SearchRoute) })
+    }
+    entry<SeerrRequestsRoute> {
+        SeerrScreen(
+            onSearchClick = dropUnlessResumed { navigator.navigateOrReuse(SearchRoute) },
+            startOnRequests = true,
+        )
+    }
+    entry<SearchRoute> {
+        val viewModel: SearchViewModel = hiltViewModel()
+        val state by viewModel.state.collectAsStateWithLifecycle()
+        val expandedSearch = rememberSearchBarState(initialValue = SearchBarValue.Expanded)
+        val openItem = resumedAction<FindroidItem> { item -> navigateToItem(navigator, item) }
+        FilmSearchBar(
+            state = state,
+            searchBarState = expandedSearch,
+            onAction = { action ->
+                when (action) {
+                    is SearchAction.OnItemClick -> openItem(action.item)
+                    else -> viewModel.onAction(action)
+                }
+            },
+            onClose = dropUnlessResumed { navigator.goBack() },
+            onViewRequests = dropUnlessResumed { navigator.navigate(SeerrRequestsRoute) },
+        )
+    }
     entry<DownloadsRoute> {
         DownloadsScreen(
             onItemClick =

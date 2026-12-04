@@ -89,12 +89,21 @@ import java.io.IOException
 import kotlinx.coroutines.flow.first
 
 @Composable
-internal fun SeerrScreen(viewModel: SeerrViewModel = hiltViewModel()) {
+internal fun SeerrScreen(
+    onSearchClick: () -> Unit,
+    startOnRequests: Boolean = false,
+    viewModel: SeerrViewModel = hiltViewModel(),
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val connection = state.connection
     val grid = rememberLazyGridState()
     var filtersOpen by remember { mutableStateOf(false) }
     var reconnect by remember(connection, state.configuring) { mutableStateOf(false) }
+    LaunchedEffect(connection, startOnRequests) {
+        if (startOnRequests && connection != null && state.feed != SeerrFeed.Requests) {
+            viewModel.selectFeed(SeerrFeed.Requests)
+        }
+    }
     BackHandler(state.selected != null || state.configuring) {
         if (state.selected != null) viewModel.closeTitle() else viewModel.configure(false)
     }
@@ -116,12 +125,41 @@ internal fun SeerrScreen(viewModel: SeerrViewModel = hiltViewModel()) {
         )
     }
 
-    Box(
+    Column(
         Modifier.fillMaxSize()
             .windowInsetsPadding(
                 WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
             ),
     ) {
+        if (state.ready && !state.configuring && state.selected == null) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    stringResource(R.string.seerr_discover),
+                    style = MaterialTheme.typography.headlineLarge,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(onClick = onSearchClick, modifier = Modifier.size(48.dp)) {
+                    Icon(
+                        painterResource(CoreR.drawable.ic_search),
+                        stringResource(CoreR.string.search),
+                    )
+                }
+                if (connection != null) {
+                    IconButton(
+                        onClick = { viewModel.configure(true) },
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(
+                            painterResource(CoreR.drawable.ic_settings),
+                            stringResource(R.string.seerr_connection),
+                        )
+                    }
+                }
+            }
+        }
         when {
             !state.ready -> LinearProgressIndicator(Modifier.fillMaxWidth())
             connection == null || state.configuring -> {
@@ -160,63 +198,44 @@ internal fun SeerrScreen(viewModel: SeerrViewModel = hiltViewModel()) {
                 }
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(139.dp),
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxWidth().weight(1f),
                     state = grid,
-                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 18.dp),
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    stringResource(R.string.seerr_discover),
-                                    style = MaterialTheme.typography.headlineLarge,
-                                    modifier = Modifier.weight(1f),
+                        Row(
+                            Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            SeerrFeed.entries.forEach { feed ->
+                                FilterChip(
+                                    selected = state.feed == feed,
+                                    onClick = {
+                                        viewModel.selectFeed(feed)
+                                        grid.requestScrollToItem(0)
+                                    },
+                                    label = { Text(stringResource(feed.label())) },
                                 )
-                                IconButton(
-                                    onClick = { viewModel.configure(true) },
-                                    modifier = Modifier.size(48.dp),
-                                ) {
-                                    Icon(
-                                        painterResource(CoreR.drawable.ic_settings),
-                                        stringResource(R.string.seerr_connection),
-                                    )
-                                }
                             }
-                            Row(
-                                Modifier.horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                SeerrFeed.entries.forEach { feed ->
-                                    FilterChip(
-                                        selected = state.feed == feed,
-                                        onClick = {
-                                            viewModel.selectFeed(feed)
-                                            grid.requestScrollToItem(0)
-                                        },
-                                        label = { Text(stringResource(feed.label())) },
-                                    )
-                                }
-                                if (state.feed in listOf(SeerrFeed.Movies, SeerrFeed.Shows)) {
-                                    val activeCount =
-                                        filterCount(state.filters[state.feed].orEmpty())
-                                    FilterChip(
-                                        selected = activeCount > 0,
-                                        onClick = { filtersOpen = true },
-                                        label = {
-                                            Text(
-                                                if (activeCount > 0)
-                                                    stringResource(
-                                                        R.string.seerr_filters_active,
-                                                        activeCount,
-                                                    )
-                                                else stringResource(R.string.seerr_filters),
-                                            )
-                                        },
-                                    )
-                                }
+                            if (state.feed in listOf(SeerrFeed.Movies, SeerrFeed.Shows)) {
+                                val activeCount = filterCount(state.filters[state.feed].orEmpty())
+                                FilterChip(
+                                    selected = activeCount > 0,
+                                    onClick = { filtersOpen = true },
+                                    label = {
+                                        Text(
+                                            if (activeCount > 0)
+                                                stringResource(
+                                                    R.string.seerr_filters_active,
+                                                    activeCount,
+                                                )
+                                            else stringResource(R.string.seerr_filters),
+                                        )
+                                    },
+                                )
                             }
                         }
                     }
@@ -598,6 +617,7 @@ internal fun SeerrDetails(
     state: SeerrState,
     connection: SeerrConnection,
     viewModel: SeerrViewModel,
+    onViewRequests: (() -> Unit)? = null,
 ) {
     var confirm by remember(title.key) { mutableStateOf(false) }
     val eligible = title.canRequest()
@@ -731,7 +751,7 @@ internal fun SeerrDetails(
                             style = MaterialTheme.typography.titleLarge,
                         )
                         Text(stringResource(receipt.requestLabel()))
-                        TextButton(onClick = viewModel::viewRequests) {
+                        TextButton(onClick = onViewRequests ?: viewModel::viewRequests) {
                             Text(stringResource(R.string.seerr_requests))
                         }
                     }

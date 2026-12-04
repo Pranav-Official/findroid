@@ -24,6 +24,10 @@ import kotlinx.serialization.Serializable
 
 @Serializable data object DiscoverRoute : NavKey
 
+@Serializable data object SearchRoute : NavKey
+
+@Serializable data object SeerrRequestsRoute : NavKey
+
 @Serializable data object DownloadsRoute : NavKey
 
 @Serializable

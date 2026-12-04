@@ -78,6 +78,7 @@ fun MediaScreen(
     onItemClick: (FindroidItem) -> Unit,
     onFavoritesClick: () -> Unit,
     searchBarState: SearchBarState,
+    onViewRequests: () -> Unit,
     viewModel: MediaViewModel = hiltViewModel(),
     searchViewModel: SearchViewModel = hiltViewModel(),
 ) {
@@ -90,6 +91,7 @@ fun MediaScreen(
         state = state,
         searchState = searchState,
         searchBarState = searchBarState,
+        onViewRequests = onViewRequests,
         onAction = { action ->
             when (action) {
                 is MediaAction.OnItemClick -> onItemClick(action.item)
@@ -116,6 +118,7 @@ private fun MediaScreenLayout(
     searchBarState: SearchBarState,
     onAction: (MediaAction) -> Unit,
     onSearchAction: (SearchAction) -> Unit,
+    onViewRequests: () -> Unit = {},
 ) {
     val safePadding = rememberSafePadding(handleStartInsets = false)
 
@@ -171,6 +174,7 @@ private fun MediaScreenLayout(
             state = searchState,
             searchBarState = searchBarState,
             onAction = onSearchAction,
+            onViewRequests = onViewRequests,
             modifier = Modifier.fillMaxWidth(),
             paddingStart = paddingStart,
             paddingEnd = paddingEnd,
