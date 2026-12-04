@@ -4,6 +4,8 @@ import { isBackKey } from './focus';
 import { Artwork } from './Theater';
 import { call, message, type Item, type Page } from './model';
 
+type CollectionItem = Item & { InCollection?: boolean };
+
 export function AddToCollectionModal({
   item,
   onClose,
@@ -13,7 +15,7 @@ export function AddToCollectionModal({
   onClose: () => void;
   notify: (text: string) => void;
 }) {
-  const [collections, setCollections] = useState<Item[]>([]);
+  const [collections, setCollections] = useState<CollectionItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [addedIds, setAddedIds] = useState<Set<string>>(() => new Set());
@@ -23,9 +25,11 @@ export function AddToCollectionModal({
 
   useEffect(() => {
     let active = true;
-    void call<Item[]>('list_collections')
+    void call<CollectionItem[]>('list_collections', { itemId: item.Id })
       .then((list) => {
-        if (active) setCollections(list);
+        if (!active) return;
+        setCollections(list);
+        setAddedIds(new Set(list.filter((c) => c.InCollection).map((c) => c.Id)));
       })
       .catch((e) => {
         if (active) setError(message(e));
@@ -36,19 +40,47 @@ export function AddToCollectionModal({
     return () => {
       active = false;
     };
-  }, []);
+  }, [item.Id]);
 
-  async function addToExisting(collection: Item) {
-    if (busyId || addedIds.has(collection.Id)) return;
+  async function toggleCollection(collection: CollectionItem) {
+    if (busyId) return;
+    const isAdded = addedIds.has(collection.Id);
     setBusyId(collection.Id);
     setError('');
     try {
-      await call('add_to_collection', {
-        collectionId: collection.Id,
-        itemIds: [item.Id],
-      });
-      setAddedIds((prev) => new Set(prev).add(collection.Id));
-      notify(`Added “${item.Name}” to ${collection.Name}`);
+      if (isAdded) {
+        await call('remove_from_collection', {
+          collectionId: collection.Id,
+          itemIds: [item.Id],
+        });
+        setAddedIds((prev) => {
+          const next = new Set(prev);
+          next.delete(collection.Id);
+          return next;
+        });
+        setCollections((prev) =>
+          prev.map((c) =>
+            c.Id === collection.Id && typeof c.ChildCount === 'number'
+              ? { ...c, ChildCount: Math.max(0, c.ChildCount - 1) }
+              : c,
+          ),
+        );
+        notify(`Removed “${item.Name}” from ${collection.Name}`);
+      } else {
+        await call('add_to_collection', {
+          collectionId: collection.Id,
+          itemIds: [item.Id],
+        });
+        setAddedIds((prev) => new Set(prev).add(collection.Id));
+        setCollections((prev) =>
+          prev.map((c) =>
+            c.Id === collection.Id && typeof c.ChildCount === 'number'
+              ? { ...c, ChildCount: c.ChildCount + 1 }
+              : c,
+          ),
+        );
+        notify(`Added “${item.Name}” to ${collection.Name}`);
+      }
     } catch (e) {
       setError(message(e));
     } finally {
@@ -142,8 +174,9 @@ export function AddToCollectionModal({
                   key={c.Id}
                   type="button"
                   className={'collection-pick-row' + (added ? ' is-added' : '')}
+                  aria-pressed={added}
                   disabled={busy}
-                  onClick={() => void addToExisting(c)}
+                  onClick={() => void toggleCollection(c)}
                 >
                   <Artwork src={c.Poster || c.Frame} className="collection-pick-art" />
                   <span className="collection-pick-copy">
@@ -154,13 +187,13 @@ export function AddToCollectionModal({
                         : 'Collection'}
                     </small>
                   </span>
-                  <span className="collection-pick-badge">
+                  <span className={'collection-pick-badge' + (added ? ' is-added' : '')}>
                     {added ? (
                       <>
                         <Check /> Added
                       </>
                     ) : busy ? (
-                      'Adding…'
+                      'Updating…'
                     ) : (
                       <>
                         <FolderPlus /> Add

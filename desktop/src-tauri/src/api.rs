@@ -443,8 +443,10 @@ pub async fn browse(
     let only_collections = collections_only.unwrap_or(false);
     let include_types = if only_collections {
         "BoxSet"
-    } else {
+    } else if search.is_some() {
         "Movie,Series,BoxSet,Video"
+    } else {
+        "Movie,Series,Video"
     };
     let mut query = vec![
         ("UserId", p.user_id.as_str()),
@@ -606,7 +608,10 @@ pub async fn scan_library(app: State<'_, App>) -> Result<()> {
 }
 
 #[tauri::command]
-pub async fn list_collections(app: State<'_, App>) -> Result<Vec<Value>> {
+pub async fn list_collections(app: State<'_, App>, item_id: Option<String>) -> Result<Vec<Value>> {
+    if let Some(id) = &item_id {
+        validate_id(id)?;
+    }
     let p = app.profile()?;
     let data = app
         .get(
@@ -622,7 +627,42 @@ pub async fn list_collections(app: State<'_, App>) -> Result<Vec<Value>> {
             ],
         )
         .await?;
-    Ok(app.list(&p, data))
+    let mut collections = app.list(&p, data);
+    if let Some(target_id) = item_id {
+        let mut checks = tokio::task::JoinSet::new();
+        for (idx, col) in collections.iter().enumerate() {
+            if let Some(cid) = col["Id"].as_str().map(str::to_owned) {
+                let app_clone = app.inner().clone();
+                let profile_clone = p.clone();
+                let tid = target_id.clone();
+                checks.spawn(async move {
+                    let found = app_clone
+                        .get(
+                            &profile_clone,
+                            "Items",
+                            &[
+                                ("ParentId", cid.as_str()),
+                                ("UserId", profile_clone.user_id.as_str()),
+                                ("Ids", tid.as_str()),
+                            ],
+                        )
+                        .await
+                        .ok()
+                        .and_then(|v| v["Items"].as_array().map(|a| !a.is_empty()))
+                        .unwrap_or(false);
+                    (idx, found)
+                });
+            }
+        }
+        while let Some(res) = checks.join_next().await {
+            if let Ok((idx, found)) = res {
+                if let Some(col) = collections.get_mut(idx) {
+                    col["InCollection"] = json!(found);
+                }
+            }
+        }
+    }
+    Ok(collections)
 }
 
 #[tauri::command]
