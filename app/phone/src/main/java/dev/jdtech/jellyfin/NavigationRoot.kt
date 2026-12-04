@@ -12,17 +12,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.SearchBarState
-import androidx.compose.material3.SearchBarValue
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
-import androidx.compose.material3.rememberSearchBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -72,7 +68,7 @@ import dev.jdtech.jellyfin.presentation.film.MovieScreen
 import dev.jdtech.jellyfin.presentation.film.PersonScreen
 import dev.jdtech.jellyfin.presentation.film.SeasonScreen
 import dev.jdtech.jellyfin.presentation.film.ShowScreen
-import dev.jdtech.jellyfin.presentation.film.components.FilmSearchBar
+import dev.jdtech.jellyfin.presentation.film.components.FilmSearchScreen
 import dev.jdtech.jellyfin.presentation.seerr.SeerrScreen
 import dev.jdtech.jellyfin.presentation.settings.AboutScreen
 import dev.jdtech.jellyfin.presentation.settings.SettingsFileEditScreen
@@ -89,7 +85,6 @@ import dev.jdtech.jellyfin.presentation.utils.LocalOfflineMode
 import dev.jdtech.jellyfin.setup.presentation.permission.PermissionAction
 import dev.jdtech.jellyfin.setup.presentation.permission.PermissionViewModel
 import java.util.UUID
-import kotlinx.coroutines.launch
 
 private val TOP_LEVEL_ROUTES = setOf(HomeRoute, MediaRoute, DiscoverRoute, DownloadsRoute)
 private val GLOBAL_TRANSITION_SPEC = fadeIn(tween(300)) togetherWith fadeOut(tween(300))
@@ -158,8 +153,6 @@ fun NavigationRoot(
             listOf(saveableStateHolderDecorator, viewModelStoreDecorator)
         }
 
-    val searchBarState = rememberSearchBarState()
-
     // Live setup condition: keep the back stacks in a consistent state across mode switches. The
     // stacks are reconciled during composition (rather than in a LaunchedEffect, which only runs
     // after the first frame has been composed) so the first frame of the new mode already shows
@@ -196,7 +189,6 @@ fun NavigationRoot(
                 navigator = navigator,
                 entryDecorators = entryDecorators,
                 isOfflineMode = LocalOfflineMode.current,
-                searchBarState = searchBarState,
                 permissionViewModel = permissionViewModel,
                 permissionApplicable = permissionState.currentRequest != null,
             )
@@ -223,11 +215,9 @@ private fun MainNavigation(
     navigator: Navigator,
     entryDecorators: List<NavEntryDecorator<NavKey>>,
     isOfflineMode: Boolean,
-    searchBarState: SearchBarState,
     permissionViewModel: PermissionViewModel,
     permissionApplicable: Boolean,
 ) {
-    val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val connectViewModel: ConnectViewModel = hiltViewModel()
     val connectSessions by connectViewModel.sessions.collectAsStateWithLifecycle()
@@ -255,8 +245,7 @@ private fun MainNavigation(
                     if (event.name.equals("GoHome", ignoreCase = true)) {
                         navigator.navigateHome()
                     } else if (event.name.equals("SendString", ignoreCase = true)) {
-                        scope.launch { searchBarState.animateToExpanded() }
-                        navigator.navigate(MediaRoute)
+                        navigator.navigateOrReuse(SearchRoute)
                     }
                 }
                 is IncomingConnectEvent.Playstate -> Unit
@@ -273,19 +262,7 @@ private fun MainNavigation(
 
     val topLevelRoute = navigationState.topLevelRoute
     val atTabRoot = navigationState.currentBackStack().last() == topLevelRoute
-    val showBottomBar =
-        atTabRoot &&
-            topLevelRoute in tabRoutes &&
-            searchBarState.targetValue != SearchBarValue.Expanded
-
-    // The search bar belongs to the Media tab: collapse it when the active top level route
-    // changes away from Media (e.g. via the home button on a detail screen) so that the bottom
-    // bar is shown again.
-    LaunchedEffect(topLevelRoute) {
-        if (topLevelRoute != MediaRoute && searchBarState.targetValue == SearchBarValue.Expanded) {
-            scope.launch { searchBarState.animateToCollapsed() }
-        }
-    }
+    val showBottomBar = atTabRoot && topLevelRoute in tabRoutes
 
     val rail =
         currentWindowAdaptiveInfo()
@@ -311,7 +288,6 @@ private fun MainNavigation(
                 showConnectSheet = true
             },
             hasConnectDevices = connectSessions.isNotEmpty(),
-            searchBarState = searchBarState,
             permissionViewModel = permissionViewModel,
             permissionApplicable = permissionApplicable,
         )
@@ -346,9 +322,10 @@ private fun MainNavigation(
         if (showBottomBar) {
             StudioNavigation(navigationItems, topLevelRoute, rail) { item ->
                 if (item.route == MediaRoute && topLevelRoute == MediaRoute) {
-                    scope.launch { searchBarState.animateToExpanded() }
+                    navigator.navigateOrReuse(SearchRoute)
+                } else {
+                    navigator.navigate(item.route)
                 }
-                navigator.navigate(item.route)
             }
         }
     }
@@ -513,7 +490,6 @@ private fun EntryProviderScope<NavKey>.mainEntries(
     navigator: Navigator,
     onConnectClick: () -> Unit,
     hasConnectDevices: Boolean,
-    searchBarState: SearchBarState,
     permissionViewModel: PermissionViewModel,
     permissionApplicable: Boolean,
 ) {
@@ -538,7 +514,7 @@ private fun EntryProviderScope<NavKey>.mainEntries(
                         ),
                     )
                 },
-            onSearchClick = dropUnlessResumed { navigator.navigate(SearchRoute) },
+            onSearchClick = dropUnlessResumed { navigator.navigateOrReuse(SearchRoute) },
             onBrowseClick = dropUnlessResumed { navigator.navigate(MediaRoute) },
             onSettingsClick =
                 dropUnlessResumed {
@@ -554,12 +530,11 @@ private fun EntryProviderScope<NavKey>.mainEntries(
         MediaScreen(
             onItemClick = resumedAction { item -> navigateToItem(navigator, item) },
             onFavoritesClick = dropUnlessResumed { navigator.navigate(FavoritesRoute) },
-            searchBarState = searchBarState,
-            onViewRequests = dropUnlessResumed { navigator.navigate(SeerrRequestsRoute) },
+            onSearchClick = dropUnlessResumed { navigator.navigateOrReuse(SearchRoute) },
         )
     }
     entry<DiscoverRoute> {
-        SeerrScreen(onSearchClick = dropUnlessResumed { navigator.navigate(SearchRoute) })
+        SeerrScreen(onSearchClick = dropUnlessResumed { navigator.navigateOrReuse(SearchRoute) })
     }
     entry<SeerrRequestsRoute> {
         SeerrScreen(
@@ -570,17 +545,10 @@ private fun EntryProviderScope<NavKey>.mainEntries(
     entry<SearchRoute> {
         val viewModel: SearchViewModel = hiltViewModel()
         val state by viewModel.state.collectAsStateWithLifecycle()
-        val expandedSearch = rememberSearchBarState(initialValue = SearchBarValue.Expanded)
-        val openItem = resumedAction<FindroidItem> { item -> navigateToItem(navigator, item) }
-        FilmSearchBar(
+        FilmSearchScreen(
             state = state,
-            searchBarState = expandedSearch,
-            onAction = { action ->
-                when (action) {
-                    is SearchAction.OnItemClick -> openItem(action.item)
-                    else -> viewModel.onAction(action)
-                }
-            },
+            onSearch = { query -> viewModel.onAction(SearchAction.Search(query)) },
+            onItemClick = resumedAction { item -> navigateToItem(navigator, item) },
             onClose = dropUnlessResumed { navigator.goBack() },
             onViewRequests = dropUnlessResumed { navigator.navigate(SeerrRequestsRoute) },
         )
@@ -626,7 +594,7 @@ private fun EntryProviderScope<NavKey>.mainEntries(
             navigateHome = dropUnlessResumed { navigator.navigateHome() },
             navigateToPerson =
                 resumedAction { personId ->
-                    navigator.navigate(PersonRoute(personId = personId.toString()))
+                    navigator.navigateOrReuse(PersonRoute(personId = personId.toString()))
                 },
         )
     }
@@ -644,7 +612,7 @@ private fun EntryProviderScope<NavKey>.mainEntries(
                 },
             navigateToPerson =
                 resumedAction { personId ->
-                    navigator.navigate(PersonRoute(personId = personId.toString()))
+                    navigator.navigateOrReuse(PersonRoute(personId = personId.toString()))
                 },
         )
     }
@@ -673,7 +641,7 @@ private fun EntryProviderScope<NavKey>.mainEntries(
             navigateHome = dropUnlessResumed { navigator.navigateHome() },
             navigateToPerson =
                 resumedAction { personId ->
-                    navigator.navigate(PersonRoute(personId = personId.toString()))
+                    navigator.navigateOrReuse(PersonRoute(personId = personId.toString()))
                 },
             navigateToSeason =
                 resumedAction { seasonId ->
@@ -729,10 +697,11 @@ private fun navigateToItem(navigator: Navigator, item: FindroidItem) {
             navigator.navigate(
                 CollectionRoute(collectionId = item.id.toString(), collectionName = item.name),
             )
-        is FindroidMovie -> navigator.navigate(MovieRoute(movieId = item.id.toString()))
-        is FindroidShow -> navigator.navigate(ShowRoute(showId = item.id.toString()))
-        is FindroidSeason -> navigator.navigate(SeasonRoute(seasonId = item.id.toString()))
-        is FindroidEpisode -> navigator.navigate(EpisodeRoute(episodeId = item.id.toString()))
+        is FindroidMovie -> navigator.navigateOrReuse(MovieRoute(movieId = item.id.toString()))
+        is FindroidShow -> navigator.navigateOrReuse(ShowRoute(showId = item.id.toString()))
+        is FindroidSeason -> navigator.navigateOrReuse(SeasonRoute(seasonId = item.id.toString()))
+        is FindroidEpisode ->
+            navigator.navigateOrReuse(EpisodeRoute(episodeId = item.id.toString()))
         is FindroidCollection ->
             navigator.navigate(
                 LibraryRoute(

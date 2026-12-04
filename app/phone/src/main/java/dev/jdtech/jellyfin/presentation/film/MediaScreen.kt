@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -24,12 +25,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SearchBarState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
-import androidx.compose.material3.rememberSearchBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -51,19 +50,16 @@ import androidx.window.core.layout.WindowSizeClass
 import dev.jdtech.jellyfin.R
 import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.core.presentation.dummy.dummyCollections
+import dev.jdtech.jellyfin.film.R as FilmR
 import dev.jdtech.jellyfin.film.presentation.media.MediaAction
 import dev.jdtech.jellyfin.film.presentation.media.MediaState
 import dev.jdtech.jellyfin.film.presentation.media.MediaViewModel
-import dev.jdtech.jellyfin.film.presentation.search.SearchAction
-import dev.jdtech.jellyfin.film.presentation.search.SearchState
-import dev.jdtech.jellyfin.film.presentation.search.SearchViewModel
 import dev.jdtech.jellyfin.models.CuratedLibraryShelf
 import dev.jdtech.jellyfin.models.FindroidItem
 import dev.jdtech.jellyfin.presentation.components.ErrorDialog
 import dev.jdtech.jellyfin.presentation.film.components.Direction
 import dev.jdtech.jellyfin.presentation.film.components.ErrorCard
 import dev.jdtech.jellyfin.presentation.film.components.FavoritesCard
-import dev.jdtech.jellyfin.presentation.film.components.FilmSearchBar
 import dev.jdtech.jellyfin.presentation.film.components.ItemCard
 import dev.jdtech.jellyfin.presentation.film.components.LibrarySortControls
 import dev.jdtech.jellyfin.presentation.film.components.LibraryTile
@@ -77,21 +73,16 @@ import dev.jdtech.jellyfin.presentation.utils.rememberSafePadding
 fun MediaScreen(
     onItemClick: (FindroidItem) -> Unit,
     onFavoritesClick: () -> Unit,
-    searchBarState: SearchBarState,
-    onViewRequests: () -> Unit,
+    onSearchClick: () -> Unit,
     viewModel: MediaViewModel = hiltViewModel(),
-    searchViewModel: SearchViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val searchState by searchViewModel.state.collectAsStateWithLifecycle()
 
     LaunchedEffect(true) { viewModel.loadData(explore = true) }
 
     MediaScreenLayout(
         state = state,
-        searchState = searchState,
-        searchBarState = searchBarState,
-        onViewRequests = onViewRequests,
+        onSearchClick = onSearchClick,
         onAction = { action ->
             when (action) {
                 is MediaAction.OnItemClick -> onItemClick(action.item)
@@ -101,24 +92,14 @@ fun MediaScreen(
             }
             viewModel.onAction(action)
         },
-        onSearchAction = { action ->
-            when (action) {
-                is SearchAction.OnItemClick -> onItemClick(action.item)
-                else -> Unit
-            }
-            searchViewModel.onAction(action)
-        },
     )
 }
 
 @Composable
 private fun MediaScreenLayout(
     state: MediaState,
-    searchState: SearchState,
-    searchBarState: SearchBarState,
     onAction: (MediaAction) -> Unit,
-    onSearchAction: (SearchAction) -> Unit,
-    onViewRequests: () -> Unit = {},
+    onSearchClick: () -> Unit,
 ) {
     val safePadding = rememberSafePadding(handleStartInsets = false)
 
@@ -170,16 +151,6 @@ private fun MediaScreenLayout(
         }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        FilmSearchBar(
-            state = searchState,
-            searchBarState = searchBarState,
-            onAction = onSearchAction,
-            onViewRequests = onViewRequests,
-            modifier = Modifier.fillMaxWidth(),
-            paddingStart = paddingStart,
-            paddingEnd = paddingEnd,
-        )
-
         if (activeShelf != null) {
             val displayItems =
                 remember(activeShelf, shelfSort, shelfUnwatched, descending) {
@@ -375,6 +346,33 @@ private fun MediaScreenLayout(
                 )
             }
         }
+        Surface(
+            onClick = onSearchClick,
+            modifier =
+                Modifier.fillMaxWidth()
+                    .padding(
+                        start = paddingStart,
+                        end = paddingEnd,
+                        top = safePadding.top + 12.dp,
+                    ),
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+        ) {
+            Row(
+                Modifier.heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Icon(painterResource(CoreR.drawable.ic_search), null)
+                Text(
+                    stringResource(FilmR.string.search_placeholder),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
     }
 }
 
@@ -457,10 +455,8 @@ private fun MediaScreenLayoutPreview() {
     FindroidTheme {
         MediaScreenLayout(
             state = MediaState(libraries = dummyCollections),
-            searchState = SearchState(),
-            searchBarState = rememberSearchBarState(),
             onAction = {},
-            onSearchAction = {},
+            onSearchClick = {},
         )
     }
 }

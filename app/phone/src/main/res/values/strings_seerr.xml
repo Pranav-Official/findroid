@@ -160,10 +160,12 @@
     <string name="seerr_request_missing_seasons">Request missing seasons</string>
     <string name="seerr_request_single_season">Request %1$s</string>
     <string name="unified_search_back">Close search</string>
-    <string name="unified_search_idle">Find your next watch</string>
-    <string name="unified_search_intro">Search your Jellyfin library and Seerr together.</string>
+    <string name="unified_search_intro">Find titles in your library or look for something new on Seerr.</string>
+    <string name="unified_search_placeholder">Movie or TV show</string>
+    <string name="unified_source_all">All results</string>
+    <string name="unified_source_library">Library</string>
+    <string name="unified_source_seerr">Seerr</string>
     <string name="unified_library">Your library</string>
-    <string name="unified_show_fewer">Show fewer</string>
     <string name="unified_see_all">See all %1$d</string>
     <string name="unified_searching_library">Searching your library…</string>
     <string name="unified_no_library">No matches in your library</string>

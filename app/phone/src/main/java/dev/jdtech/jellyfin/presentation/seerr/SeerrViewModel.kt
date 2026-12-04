@@ -78,7 +78,8 @@ constructor(
                 if (changedProfile == profile) {
                     job?.cancel()
                     detailHistory.clear()
-                    _state.value = SeerrState(ready = true, connection = client.saved(changedProfile))
+                    _state.value =
+                        SeerrState(ready = true, connection = client.saved(changedProfile))
                     load()
                 }
             }
@@ -207,8 +208,21 @@ constructor(
     ) = client.details(connection, kind, id, section, number, page)
 
     override fun open(title: SeerrTitle) {
+        val current = _state.value.selected
+        if (current?.key == title.key || _state.value.connection == null) return
+        val previous = detailHistory.indexOfFirst { it.key == title.key }
+        if (previous >= 0) {
+            val restored = detailHistory[previous]
+            detailHistory.subList(previous, detailHistory.size).clear()
+            showDetails(restored)
+        } else {
+            current?.let(detailHistory::add)
+            showDetails(title)
+        }
+    }
+
+    private fun showDetails(title: SeerrTitle) {
         val connection = _state.value.connection ?: return
-        _state.value.selected?.takeIf { it.key != title.key }?.let(detailHistory::add)
         _state.update {
             it.copy(
                 selected = title,
@@ -235,11 +249,19 @@ constructor(
 
     fun closeTitle() {
         if (_state.value.busy && _state.value.detailReady) return
+        if (detailHistory.isNotEmpty()) {
+            showDetails(detailHistory.removeAt(detailHistory.lastIndex))
+        } else {
+            closeDetails()
+        }
+    }
+
+    fun closeDetails() {
         job?.cancel()
+        detailHistory.clear()
         val sent = _state.value.receipt != null
         _state.update { it.copy(selected = null, receipt = null, error = "", busy = false) }
-        if (detailHistory.isNotEmpty()) open(detailHistory.removeAt(detailHistory.lastIndex))
-        else if (sent) load()
+        if (sent) load()
     }
 
     fun viewRequests() {
