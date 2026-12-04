@@ -126,10 +126,9 @@ async fn forward(
     if lowercase.contains("/subtitles/")
         && path.split('?').next().is_some_and(|p| p.ends_with(".vtt"))
     {
-        response
-            .headers_mut()
-            .unwrap()
-            .insert(header::CONTENT_TYPE, HeaderValue::from_static("text/vtt"));
+        let h = response.headers_mut().unwrap();
+        h.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/vtt; charset=utf-8"));
+        h.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"));
     }
     let is_trickplay = lowercase.contains("/trickplay/");
     response

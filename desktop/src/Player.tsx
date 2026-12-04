@@ -54,6 +54,41 @@ export interface Playing {
 }
 type Option = 'Quality' | 'Audio' | 'Subtitles' | 'Speed';
 
+type VttCue = { start: number; end: number; text: string };
+
+function parseVttTimestamp(raw: string): number {
+  const clean = raw.trim().replace(',', '.');
+  const parts = clean.split(':').map(Number);
+  if (parts.some((n) => !Number.isFinite(n))) return NaN;
+  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+  if (parts.length === 2) return parts[0] * 60 + parts[1];
+  return NaN;
+}
+
+function parseVtt(raw: string): VttCue[] {
+  const cues: VttCue[] = [];
+  const blocks = raw.replace(/\r\n?/g, '\n').split(/\n{2,}/);
+  for (const block of blocks) {
+    const lines = block.split('\n').map((l) => l.trimEnd());
+    const timeIdx = lines.findIndex((l) => l.includes('-->'));
+    if (timeIdx === -1) continue;
+    const [startRaw, rest] = lines[timeIdx].split('-->');
+    if (!startRaw || !rest) continue;
+    const endRaw = rest.trim().split(/\s+/)[0];
+    const start = parseVttTimestamp(startRaw);
+    const end = parseVttTimestamp(endRaw);
+    if (!Number.isFinite(start) || !Number.isFinite(end)) continue;
+    const body = lines
+      .slice(timeIdx + 1)
+      .join('\n')
+      .replace(/\{\\[^}]*\}/g, '')
+      .replace(/<[^>]*>/g, '')
+      .trim();
+    if (body) cues.push({ start, end, text: body });
+  }
+  return cues;
+}
+
 const originalCueTimes = new WeakMap<TextTrackCue, { start: number; end: number }>();
 
 function applyCueOffset(track: TextTrack, offsetSeconds: number) {
@@ -99,7 +134,9 @@ export function Player({
   );
   const wantPlay = useRef(true);
   const ready = useRef(false);
+  const sourceIdRef = useRef<string | undefined>(undefined);
   const [stream, setStream] = useState<Stream>();
+  const [vttCues, setVttCues] = useState<VttCue[]>([]);
   const [selectedQuality, setQuality] = useState(preferences.quality);
   const [audio, setAudio] = useState<number | undefined>(playing.audio);
   const [subtitle, setSubtitle] = useState<number | undefined>(playing.subtitle);
@@ -250,11 +287,13 @@ export function Player({
           compatibility: fallback === 'compatible',
           audio: audio ?? null,
           subtitle: burn ?? null,
+          sourceId: sourceIdRef.current ?? null,
         });
     void request
       .then(async (data) => {
         if (cancelled) return;
         selected = data;
+        sourceIdRef.current = data.source ?? undefined;
         setStream(data);
         const hlsStream = data.method === 'Transcode';
         const HlsPlayer = hlsStream ? (await import('hls.js')).default : null;
@@ -302,16 +341,64 @@ export function Player({
   }, [item.Id, offline, selectedQuality, fallback, retry, audio, burn]);
 
   useEffect(() => {
+    sourceIdRef.current = undefined;
+  }, [item.Id]);
+
+  useEffect(() => {
     if (video.current) video.current.playbackRate = speed;
   }, [speed, stream]);
+
+  // Fetch and parse server WebVTT subtitles directly (avoids WebKitGTK <track>/TextTrack.id bugs).
+  const activeVttUrl = stream?.tracks.find(
+    (t) => t.kind === 'subtitle' && t.index === subtitle && t.url,
+  )?.url;
+  useEffect(() => {
+    if (!activeVttUrl) {
+      setVttCues([]);
+      return;
+    }
+    const ac = new AbortController();
+    void fetch(activeVttUrl, { signal: ac.signal })
+      .then((res) => (res.ok ? res.text() : ''))
+      .then((body) => {
+        if (!ac.signal.aborted) setVttCues(body ? parseVtt(body) : []);
+      })
+      .catch(() => {
+        if (!ac.signal.aborted) setVttCues([]);
+      });
+    return () => ac.abort();
+  }, [activeVttUrl]);
+
+  useEffect(() => {
+    if (!activeVttUrl) return;
+    const el = video.current;
+    if (!el) return;
+    const updateVtt = () => {
+      const t = el.currentTime;
+      const active = vttCues
+        .filter((cue) => cue.start + subtitleOffset <= t && t <= cue.end + subtitleOffset)
+        .map((cue) => cue.text)
+        .join('\n');
+      setText(active);
+    };
+    el.addEventListener('timeupdate', updateVtt);
+    el.addEventListener('seeked', updateVtt);
+    updateVtt();
+    return () => {
+      el.removeEventListener('timeupdate', updateVtt);
+      el.removeEventListener('seeked', updateVtt);
+      setText('');
+    };
+  }, [activeVttUrl, vttCues, subtitleOffset]);
+
+  // Native embedded textTracks fallback (offline files).
   useEffect(() => {
     const el = video.current!;
-    const track =
-      subtitle != null
-        ? Array.from(el.textTracks).find((t) => t.id === 'selected-text')
-        : nativeSelected != null
-          ? el.textTracks[nativeSelected]
-          : undefined;
+    if (activeVttUrl) {
+      for (const t of Array.from(el.textTracks)) t.mode = 'disabled';
+      return;
+    }
+    const track = nativeSelected != null ? el.textTracks[nativeSelected] : undefined;
     for (const t of Array.from(el.textTracks)) t.mode = t === track ? 'hidden' : 'disabled';
     if (!track) {
       setText('');
@@ -325,16 +412,13 @@ export function Player({
           .join('\n'),
       );
     };
-    const trackElement = el.querySelector('track');
-    trackElement?.addEventListener('load', update);
     track.addEventListener('cuechange', update);
     update();
     return () => {
       setText('');
-      trackElement?.removeEventListener('load', update);
       track.removeEventListener('cuechange', update);
     };
-  }, [stream, subtitle, nativeSelected, nativeTracks.length, subtitleOffset]);
+  }, [stream, activeVttUrl, nativeSelected, nativeTracks.length, subtitleOffset]);
 
   function nudgeSubtitleOffset(delta: number) {
     setSubtitleOffset((prev) => {
@@ -599,7 +683,6 @@ export function Player({
   useEffect(() => {
     if (!shown) player.current?.focus({ preventScroll: true });
   }, [shown]);
-  const availableSubtitle = stream?.tracks.find((t) => t.index === subtitle && t.kind === 'subtitle');
   const serverAudio = stream?.tracks.filter((t) => t.kind === 'audio') ?? [];
   const serverSubtitles = stream?.tracks.filter((t) => t.kind === 'subtitle') ?? [];
   const hasSubtitles = serverSubtitles.length > 0 || nativeTracks.length > 0;
@@ -721,16 +804,7 @@ export function Player({
           if (playing.next) next(playing.next);
           else close();
         }}
-      >
-        {availableSubtitle?.url && (
-          <track
-            id="selected-text"
-            kind="subtitles"
-            src={availableSubtitle.url}
-            label={availableSubtitle.label}
-          />
-        )}
-      </video>
+      />
       {text && (
         <div className={'video-caption' + (shown ? ' controls-shown' : '')}>
           <span style={captionCss(preferences.subtitles)}>{text}</span>

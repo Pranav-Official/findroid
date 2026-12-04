@@ -817,8 +817,12 @@ pub async fn playback(
     compatibility: bool,
     audio: Option<i32>,
     subtitle: Option<i32>,
+    source_id: Option<String>,
 ) -> Result<Value> {
     validate_id(&id)?;
+    if let Some(sid) = &source_id {
+        validate_id(sid)?;
+    }
     let p = app.profile()?;
     let cap = if quality == 0 {
         120_000_000
@@ -828,32 +832,42 @@ pub async fn playback(
     let direct =
         quality == 0 && !fallback && !compatibility && audio.is_none() && subtitle.is_none();
     let segment_container = if compatibility { "mp4" } else { "ts" };
-    let body = json!({
-        "UserId":p.user_id,"MaxStreamingBitrate":cap,
-        "EnableDirectPlay":direct,"EnableDirectStream":direct,"EnableTranscoding":true,
-        "AllowVideoStreamCopy":!compatibility,"AllowAudioStreamCopy":!compatibility,
-        "AudioStreamIndex":audio,"SubtitleStreamIndex":subtitle.unwrap_or(-1),
-        "DeviceProfile":{
-            "Name":"Findroid Desktop","MaxStreamingBitrate":cap,
-            "DirectPlayProfiles":[
-                {"Container":"mp4,m4v","Type":"Video","VideoCodec":"h264,av1","AudioCodec":"aac,mp3,ac3,eac3"},
-                {"Container":"webm","Type":"Video","VideoCodec":"vp8,vp9,av1","AudioCodec":"opus,vorbis"}],
-            "TranscodingProfiles":[{"Container":segment_container,"Type":"Video","Protocol":"hls","Context":"Streaming",
-                "VideoCodec":"h264","AudioCodec":"aac","MinSegments":1,"BreakOnNonKeyFrames":true,"MaxAudioChannels":"2"}],
-            "SubtitleProfiles":[{"Format":"vtt","Method":"External"},{"Format":"srt","Method":"External"},
-                {"Format":"pgs","Method":"Encode"},{"Format":"dvdsub","Method":"Encode"},{"Format":"dvbsub","Method":"Encode"}]
+    let build_body = |ms_id: Option<&str>| {
+        let mut obj = json!({
+            "UserId":p.user_id,"MaxStreamingBitrate":cap,
+            "EnableDirectPlay":direct,"EnableDirectStream":direct,"EnableTranscoding":true,
+            "AllowVideoStreamCopy":!compatibility,"AllowAudioStreamCopy":!compatibility,
+            "AudioStreamIndex":audio,"SubtitleStreamIndex":subtitle.unwrap_or(-1),
+            "DeviceProfile":{
+                "Name":"Findroid Desktop","MaxStreamingBitrate":cap,
+                "DirectPlayProfiles":[
+                    {"Container":"mp4,m4v","Type":"Video","VideoCodec":"h264,av1","AudioCodec":"aac,mp3,ac3,eac3"},
+                    {"Container":"webm","Type":"Video","VideoCodec":"vp8,vp9,av1","AudioCodec":"opus,vorbis"}],
+                "TranscodingProfiles":[{"Container":segment_container,"Type":"Video","Protocol":"hls","Context":"Streaming",
+                    "VideoCodec":"h264","AudioCodec":"aac","MinSegments":1,"BreakOnNonKeyFrames":true,"MaxAudioChannels":"2"}],
+                "SubtitleProfiles":[{"Format":"vtt","Method":"External"},{"Format":"srt","Method":"External"},
+                    {"Format":"pgs","Method":"Encode"},{"Format":"dvdsub","Method":"Encode"},{"Format":"dvbsub","Method":"Encode"}]
+            }
+        });
+        if let Some(sid) = ms_id {
+            obj["MediaSourceId"] = json!(sid);
         }
-    });
-    let response: Value = checked(
+        obj
+    };
+    // Jellyfin only honors AudioStreamIndex / SubtitleStreamIndex in PlaybackInfo when MediaSourceId is set.
+    let initial_ms_id = source_id
+        .as_deref()
+        .or_else(|| (audio.is_some() || subtitle.is_some()).then_some(id.as_str()));
+    let mut response: Value = checked(
         app.request(&p, Method::POST, &format!("Items/{id}/PlaybackInfo"))?
             .query(&[("UserId", &p.user_id)])
-            .json(&body),
+            .json(&build_body(initial_ms_id)),
     )
     .await?
     .json()
     .await
     .map_err(|_| "Jellyfin returned invalid playback information.")?;
-    let source = response["MediaSources"]
+    let mut source = response["MediaSources"]
         .as_array()
         .into_iter()
         .flatten()
@@ -861,7 +875,35 @@ pub async fn playback(
             (direct && s["SupportsDirectPlay"].as_bool().unwrap_or(false))
                 || s["TranscodingUrl"].is_string()
         })
+        .cloned()
         .ok_or("Jellyfin could not provide a playable stream for this title.")?;
+    let resolved_source_id = item_id(&source)?.to_string();
+    // If multi-version item had a different MediaSourceId than the item ID, re-request once with the real MediaSourceId.
+    if (audio.is_some() || subtitle.is_some())
+        && initial_ms_id != Some(resolved_source_id.as_str())
+    {
+        if let Ok(resp) = checked(
+            app.request(&p, Method::POST, &format!("Items/{id}/PlaybackInfo"))?
+                .query(&[("UserId", &p.user_id)])
+                .json(&build_body(Some(&resolved_source_id))),
+        )
+        .await
+        {
+            if let Ok(retry_json) = resp.json::<Value>().await {
+                if let Some(retry_source) = retry_json["MediaSources"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .find(|s| s["TranscodingUrl"].is_string())
+                    .cloned()
+                {
+                    response = retry_json;
+                    source = retry_source;
+                }
+            }
+        }
+    }
+    let source = &source;
     let source_id = item_id(source)?;
     let direct = direct && source["SupportsDirectPlay"].as_bool().unwrap_or(false);
     let path = if direct {
