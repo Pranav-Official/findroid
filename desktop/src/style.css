@@ -4145,3 +4145,56 @@ select {
   width: 0.82rem;
   height: 0.82rem;
 }
+
+/* Collection animated poster carousel */
+.art-carousel {
+  position: relative;
+  overflow: hidden;
+}
+.art-carousel img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transform: scale(1.045);
+  transition:
+    opacity 720ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 950ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity, transform;
+}
+.art-carousel img.is-active {
+  opacity: 1;
+  transform: scale(1);
+}
+.art-carousel-dots {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0.45rem;
+  z-index: 2;
+  display: flex;
+  justify-content: center;
+  gap: 0.28rem;
+  padding: 0.25rem 0.5rem;
+  pointer-events: none;
+}
+.art-carousel-dots span {
+  width: 0.34rem;
+  height: 0.24rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.42);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
+  transition: width 260ms cubic-bezier(0.22, 1, 0.36, 1), background 200ms ease;
+}
+.art-carousel-dots span.is-active {
+  width: 1rem;
+  background: var(--lime);
+}
+@media (prefers-reduced-motion: reduce) {
+  .art-carousel img {
+    transition: none;
+    transform: none;
+  }
+}

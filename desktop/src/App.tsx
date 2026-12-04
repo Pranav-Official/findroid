@@ -1146,6 +1146,16 @@ function TitlePage({
     }
   }
   const titleChildren = item.Type === 'Series' ? 'Seasons' : item.Type === 'Season' ? 'Episodes' : 'Titles';
+  const collectionBackdrops =
+    item.Type === 'BoxSet'
+      ? Array.from(
+          new Set(
+            children
+              .map((c) => c.Backdrop || c.Frame || c.Poster)
+              .filter((u): u is string => !!u),
+          ),
+        )
+      : undefined;
   function childOpen(i: Item) {
     const index = children.findIndex((e) => e.Id === i.Id);
     if (i.Type === 'Episode') play(i, { next: children[index + 1] });
@@ -1164,7 +1174,12 @@ function TitlePage({
           Back
         </button>
       </div>
-      <Hero item={item} compact showProgress>
+      <Hero
+        item={item}
+        compact
+        showProgress
+        backdrops={collectionBackdrops?.length ? collectionBackdrops : undefined}
+      >
         {isVideo(item) && <PlayButton item={item} initial onClick={() => play(item)} />}
         {isVideo(item) && resumeAt(item) > 0 && (
           <button className="pill secondary hero-glass" onClick={() => play(item, { start: true })}>

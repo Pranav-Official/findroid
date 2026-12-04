@@ -50,6 +50,70 @@ export function Artwork({ src, className = '' }: { src?: string; className?: str
   );
 }
 
+export function ArtworkCarousel({
+  images,
+  seed = '',
+  className = '',
+  intervalMs = 3800,
+}: {
+  images: string[];
+  seed?: string;
+  className?: string;
+  intervalMs?: number;
+}) {
+  const [index, setIndex] = useState(0);
+  const count = images.length;
+
+  useEffect(() => {
+    setIndex(0);
+  }, [count]);
+
+  useEffect(() => {
+    if (count <= 1) return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    let hash = 0;
+    for (let i = 0; i < seed.length; i++) hash = (hash * 31 + seed.charCodeAt(i)) | 0;
+    const stagger = Math.abs(hash) % 1600;
+    let intervalId: number | undefined;
+    const timeoutId = window.setTimeout(() => {
+      setIndex((prev) => (prev + 1) % count);
+      intervalId = window.setInterval(() => {
+        setIndex((prev) => (prev + 1) % count);
+      }, intervalMs);
+    }, intervalMs + stagger);
+    return () => {
+      window.clearTimeout(timeoutId);
+      if (intervalId !== undefined) window.clearInterval(intervalId);
+    };
+  }, [count, seed, intervalMs]);
+
+  const activeIndex = count > 0 ? index % count : 0;
+  return (
+    <div className={'art art-carousel ' + className}>
+      <Clapperboard aria-hidden="true" />
+      {images.map((src, i) => (
+        <img
+          key={src}
+          src={src}
+          alt=""
+          loading="lazy"
+          className={i === activeIndex ? 'is-active' : undefined}
+          onError={(event) => {
+            event.currentTarget.hidden = true;
+          }}
+        />
+      ))}
+      {count > 1 && (
+        <div className="art-carousel-dots" aria-hidden="true">
+          {images.slice(0, 6).map((_, i) => (
+            <span key={i} className={i === activeIndex % Math.min(count, 6) ? 'is-active' : undefined} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function formatDuration(totalMinutes: number): string {
   const mins = Math.max(0, Math.round(totalMinutes));
   if (mins < 60) return `${mins}m`;
@@ -110,23 +174,53 @@ export function Hero({
   compact = false,
   eyebrow,
   showProgress = false,
+  backdrops,
 }: {
   item: Item;
   children: ReactNode;
   compact?: boolean;
   eyebrow?: string;
   showProgress?: boolean;
+  backdrops?: string[];
 }) {
   const progress = showProgress ? resumeProgress(item) : null;
   const eyebrowText = [eyebrow, progress?.remaining].filter(Boolean).join(' · ');
+  const slides = backdrops && backdrops.length > 0 ? backdrops : item.Backdrop ? [item.Backdrop] : [];
+  const [slideIndex, setSlideIndex] = useState(0);
+
+  useEffect(() => {
+    setSlideIndex(0);
+  }, [item.Id, slides.length]);
+
+  useEffect(() => {
+    if (slides.length <= 1) return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    const timer = window.setInterval(() => {
+      setSlideIndex((prev) => (prev + 1) % slides.length);
+    }, 6000);
+    return () => window.clearInterval(timer);
+  }, [slides.length]);
+
+  const activeSlide = slides.length > 0 ? slideIndex % slides.length : 0;
+
   return (
     <section className={'hero' + (compact ? ' detail-hero' : ' home-hero')}>
-      {item.Backdrop && (
+      {slides.length > 1 ? (
+        <div className="hero-backdrop-stack" aria-hidden="true">
+          {slides.map((src, i) => (
+            <div
+              key={src}
+              className={'hero-image hero-slide-backdrop' + (i === activeSlide ? ' is-active' : '')}
+              style={{ '--backdrop': `url("${src.replaceAll('"', '%22')}")` } as CSSProperties}
+            />
+          ))}
+        </div>
+      ) : slides.length === 1 ? (
         <div
           className="hero-image"
-          style={{ '--backdrop': `url("${item.Backdrop.replaceAll('"', '%22')}")` } as CSSProperties}
+          style={{ '--backdrop': `url("${slides[0].replaceAll('"', '%22')}")` } as CSSProperties}
         />
-      )}
+      ) : null}
       <div className="hero-foot">
         <div className="hero-copy">
           {eyebrowText && (
@@ -313,10 +407,14 @@ export function OpenTitle({
   return (
     <button className={'tile' + (frame ? ' frame' : '')} data-focus-id={focusId} onClick={onOpen}>
       <div className="tile-image">
-        <Artwork
-          key={item.Poster || item.Frame}
-          src={frame ? item.Frame || item.Poster : item.Poster || item.Frame}
-        />
+        {item.Type === 'BoxSet' && item.CarouselPosters?.length ? (
+          <ArtworkCarousel images={item.CarouselPosters} seed={item.Id} />
+        ) : (
+          <Artwork
+            key={item.Poster || item.Frame}
+            src={frame ? item.Frame || item.Poster : item.Poster || item.Frame}
+          />
+        )}
         {frame && progress > 0 && (
           <div className="tile-progress">
             <i style={{ width: `${Math.min(progress, 100)}%` }} />

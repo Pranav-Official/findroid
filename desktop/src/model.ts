@@ -19,6 +19,7 @@ export interface Item {
   Poster?: string;
   Backdrop?: string;
   Frame?: string;
+  CarouselPosters?: string[];
   People?: Item[];
   Role?: string;
   ProviderIds?: Record<string, string>;

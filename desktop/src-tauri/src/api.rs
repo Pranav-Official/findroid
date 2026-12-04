@@ -473,7 +473,64 @@ pub async fn browse(
         query.push(("Filters", filters));
     }
     let data = app.get(&p, "Items", &query).await?;
-    Ok(json!({"total":data["TotalRecordCount"],"items":app.list(&p,data)}))
+    let total = data["TotalRecordCount"].clone();
+    let mut items = app.list(&p, data);
+    if only_collections {
+        attach_collection_posters(app.inner(), &p, &mut items).await;
+    }
+    Ok(json!({"total":total,"items":items}))
+}
+
+async fn attach_collection_posters(app: &App, p: &Profile, collections: &mut [Value]) {
+    let mut tasks = tokio::task::JoinSet::new();
+    for (idx, col) in collections.iter().enumerate() {
+        if let Some(cid) = col["Id"].as_str().map(str::to_owned) {
+            let app_clone = app.clone();
+            let profile_clone = p.clone();
+            tasks.spawn(async move {
+                let children = app_clone
+                    .get(
+                        &profile_clone,
+                        "Items",
+                        &[
+                            ("ParentId", cid.as_str()),
+                            ("UserId", profile_clone.user_id.as_str()),
+                            ("Limit", "8"),
+                            ("Fields", "ParentBackdropItemId,ParentBackdropImageTags"),
+                        ],
+                    )
+                    .await
+                    .ok()
+                    .map(|v| app_clone.list(&profile_clone, v))
+                    .unwrap_or_default();
+                let mut posters: Vec<String> = Vec::new();
+                for child in children {
+                    if let Some(url) = child["Poster"]
+                        .as_str()
+                        .or_else(|| child["Frame"].as_str())
+                        .map(str::to_owned)
+                    {
+                        if !posters.contains(&url) {
+                            posters.push(url);
+                        }
+                    }
+                }
+                (idx, posters)
+            });
+        }
+    }
+    while let Some(res) = tasks.join_next().await {
+        if let Ok((idx, posters)) = res {
+            if let Some(col) = collections.get_mut(idx) {
+                if !posters.is_empty() {
+                    if col["Poster"].is_null() {
+                        col["Poster"] = json!(posters[0]);
+                    }
+                    col["CarouselPosters"] = json!(posters);
+                }
+            }
+        }
+    }
 }
 
 #[tauri::command]
@@ -628,6 +685,7 @@ pub async fn list_collections(app: State<'_, App>, item_id: Option<String>) -> R
         )
         .await?;
     let mut collections = app.list(&p, data);
+    attach_collection_posters(app.inner(), &p, &mut collections).await;
     if let Some(target_id) = item_id {
         let mut checks = tokio::task::JoinSet::new();
         for (idx, col) in collections.iter().enumerate() {
