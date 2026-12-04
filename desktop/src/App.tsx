@@ -13,14 +13,18 @@ import {
   Clock3,
   Download,
   EyeOff,
+  FolderPlus,
   Heart,
   Keyboard as KeyboardIcon,
   Maximize,
   Minimize,
+  Pencil,
   Play,
+  Plus,
   Search,
   Settings as SettingsIcon,
   Trash2,
+  X,
 } from 'lucide-react';
 import { activateFocused, enableRemoteFocusMode, focusTarget, isBackKey, moveFocus, useRemote } from './focus';
 import {
@@ -37,6 +41,7 @@ import {
   type HeroSlide,
 } from './Theater';
 import { Settings } from './Settings';
+import { AddToCollectionModal, CollectionTitlesModal } from './Collections';
 import { Seerr, SeerrDetails, type Connection, type Title } from './Seerr';
 import { CombinedSeasonsSection, LibrarySeerrSection, useLibrarySeerr } from './LibrarySeerr';
 import { Player, type Playing } from './Player';
@@ -652,7 +657,12 @@ export function App() {
               </>
             )}
             {backgroundView === 'library' && (
-              <Browse libraries={home.libraries} onOpen={open} refresh={refresh} />
+              <Browse
+                libraries={home.libraries}
+                onOpen={open}
+                refresh={refresh}
+                notify={notify}
+              />
             )}
             {backgroundView === 'discover' && <Seerr key={profile.id} username={profile.user} />}
             {backgroundView === 'search' && (
@@ -796,6 +806,7 @@ function Browse({
   onOpen,
   refresh,
   favorite,
+  notify,
 }: {
   libraries?: Item[];
   search?: boolean;
@@ -803,8 +814,11 @@ function Browse({
   favorite?: boolean;
   onOpen: (i: Item) => void;
   refresh: number;
+  notify?: (s: string) => void;
 }) {
+  const COLLECTIONS_KEY = '__collections__';
   const [parent, setParent] = useState<string>();
+  const [creatingCollection, setCreatingCollection] = useState(false);
   const [query, setQuery] = useState(initialQuery ?? '');
   useEffect(() => {
     if (search && initialQuery) setQuery(initialQuery);
@@ -818,6 +832,10 @@ function Browse({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
+  const isCollections = parent === COLLECTIONS_KEY;
+  const visibleLibraries = (libraries ?? []).filter(
+    (lib) => lib.Name.toLowerCase() !== 'collections',
+  );
   useEffect(() => {
     if (search && !query.trim()) {
       setPage(undefined);
@@ -831,13 +849,14 @@ function Browse({
     const timer = window.setTimeout(
       () => {
         void call<Page>('browse', {
-          parent: parent ?? null,
+          parent: isCollections ? null : (parent ?? null),
           search: search ? query.trim() : null,
           start,
           favorite: !!favorite,
           sort,
           order,
           unwatched,
+          collectionsOnly: isCollections,
         })
           .then((next) => {
             if (!current) return;
@@ -933,14 +952,36 @@ function Browse({
         </>
       ) : (
         <div className="browse-toolbar">
-          {!!libraries?.length && (
+          {!favorite && (
             <ChoiceList
-              values={['All titles', ...libraries.map((i) => i.Name)]}
-              active={libraries.find((i) => i.Id === parent)?.Name ?? 'All titles'}
-              onChange={(name) => reset(() => setParent(libraries.find((i) => i.Name === name)?.Id))}
+              values={['All titles', 'Collections', ...visibleLibraries.map((i) => i.Name)]}
+              active={
+                isCollections
+                  ? 'Collections'
+                  : (visibleLibraries.find((i) => i.Id === parent)?.Name ?? 'All titles')
+              }
+              onChange={(name) =>
+                reset(() =>
+                  setParent(
+                    name === 'Collections'
+                      ? COLLECTIONS_KEY
+                      : visibleLibraries.find((i) => i.Name === name)?.Id,
+                  ),
+                )
+              }
             />
           )}
           <div className="browse-options" data-focus-row>
+            {isCollections && (
+              <button
+                className="pill primary collection-new-btn"
+                data-focus-id="new-collection"
+                onClick={() => setCreatingCollection(true)}
+              >
+                <Plus aria-hidden="true" />
+                New collection
+              </button>
+            )}
             <button
               className="choice"
               data-initial
@@ -957,18 +998,20 @@ function Browse({
               {order === 'Ascending' ? <ArrowUp aria-hidden="true" /> : <ArrowDown aria-hidden="true" />}
               {order === 'Ascending' ? 'A–Z' : 'Z–A'}
             </button>
-            <button
-              className="choice"
-              aria-pressed={unwatched}
-              onClick={() => reset(() => setUnwatched(!unwatched))}
-            >
-              <EyeOff aria-hidden="true" />
-              Unwatched
-            </button>
+            {!isCollections && (
+              <button
+                className="choice"
+                aria-pressed={unwatched}
+                onClick={() => reset(() => setUnwatched(!unwatched))}
+              >
+                <EyeOff aria-hidden="true" />
+                Unwatched
+              </button>
+            )}
           </div>
         </div>
       )}
-      {busy && !page && <StateMessage title="Loading titles…" />}
+      {busy && !page && <StateMessage title={isCollections ? 'Loading collections…' : 'Loading titles…'} />}
       {error && (
         <StateMessage
           title="Couldn’t load titles"
@@ -983,9 +1026,28 @@ function Browse({
       {page &&
         (page.items.length ? (
           <Listing items={page.items} onOpen={onOpen} name={heading} />
+        ) : isCollections ? (
+          <StateMessage
+            title="No collections yet"
+            body="Group movies and TV shows into franchise collections like Star Wars or Pokémon."
+            action={
+              <button className="pill primary" onClick={() => setCreatingCollection(true)}>
+                <Plus />
+                Create collection
+              </button>
+            }
+          />
         ) : (
           <StateMessage title="No matching titles" />
         ))}
+      {creatingCollection && (
+        <CollectionTitlesModal
+          mode="create"
+          onDone={() => setRetry((x) => x + 1)}
+          onClose={() => setCreatingCollection(false)}
+          notify={notify ?? (() => {})}
+        />
+      )}
       {page && page.items.length < (page.total ?? 0) && (
         <button className="pill secondary more" disabled={busy} onClick={() => setStart(page.items.length)}>
           {busy ? 'Loading…' : 'Load more'}
@@ -1042,6 +1104,10 @@ function TitlePage({
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [refresh, setRefresh] = useState(0);
+  const [showAddToCollection, setShowAddToCollection] = useState(false);
+  const [showAddTitlesToBoxSet, setShowAddTitlesToBoxSet] = useState(false);
+  const [editingCollection, setEditingCollection] = useState(false);
+  const [confirmDeleteCollection, setConfirmDeleteCollection] = useState(false);
   const { item, children } = detail;
   const saved = later.some((i) => i.Id === item.Id);
   const seerr = useLibrarySeerr(item, !loading);
@@ -1112,8 +1178,29 @@ function TitlePage({
             <ArrowRight />
           </button>
         )}
+        {item.Type === 'BoxSet' && (
+          <button
+            className="pill secondary hero-glass"
+            data-focus-id="collection-add-titles"
+            onClick={() => setShowAddTitlesToBoxSet(true)}
+          >
+            <Plus />
+            Add titles
+          </button>
+        )}
         {item.Type !== 'Person' && (
           <div className="action-dock">
+            {item.Type !== 'BoxSet' && (
+              <button
+                className="icon-button action-icon"
+                data-focus-id="title-add-collection"
+                aria-label="Add to collection"
+                title="Add to collection"
+                onClick={() => setShowAddToCollection(true)}
+              >
+                <FolderPlus />
+              </button>
+            )}
             <button
               className="icon-button action-icon"
               data-focus-id="title-watch-later"
@@ -1134,6 +1221,17 @@ function TitlePage({
             >
               <Heart />
             </button>
+            {item.Type === 'BoxSet' && (
+              <button
+                className="icon-button action-icon"
+                data-focus-id="collection-delete"
+                aria-label="Delete collection"
+                title="Delete collection"
+                onClick={() => setConfirmDeleteCollection(true)}
+              >
+                <Trash2 />
+              </button>
+            )}
             {isVideo(item) && (
               <>
                 <button
@@ -1159,6 +1257,27 @@ function TitlePage({
         )}
       </Hero>
       <div className="shelves">
+        {confirmDeleteCollection && item.Type === 'BoxSet' && (
+          <div className="confirm" role="alert">
+            <p>Delete the “{item.Name}” collection? Your movies and shows will stay in your library.</p>
+            <button className="pill secondary" onClick={() => setConfirmDeleteCollection(false)}>
+              Cancel
+            </button>
+            <button
+              className="pill primary"
+              onClick={() => {
+                void call('delete_collection', { collectionId: item.Id })
+                  .then(() => {
+                    notify(`Deleted collection “${item.Name}”`);
+                    back();
+                  })
+                  .catch((e) => notify(message(e)));
+              }}
+            >
+              Delete collection
+            </button>
+          </div>
+        )}
         {loading && !children.length && !isVideo(item) && (
           <StateMessage title={`Loading ${titleChildren.toLowerCase()}…`} />
         )}
@@ -1188,6 +1307,86 @@ function TitlePage({
             onOpenDiscover={openDiscover}
             notify={notify}
           />
+        ) : item.Type === 'BoxSet' ? (
+          <section className="collection-items-section">
+            <div className="collection-items-head">
+              <h2>
+                {titleChildren}
+                {children.length > 0 && <span className="collection-count-pill">{children.length}</span>}
+              </h2>
+              {children.length > 0 && (
+                <button
+                  type="button"
+                  className="choice"
+                  aria-pressed={editingCollection}
+                  onClick={() => setEditingCollection((v) => !v)}
+                >
+                  <Pencil aria-hidden="true" />
+                  {editingCollection ? 'Done editing' : 'Edit items'}
+                </button>
+              )}
+            </div>
+            {children.length > 0 ? (
+              <div className="tiles collection-tiles">
+                {children.map((child) => (
+                  <div key={child.Id} className="collection-item-wrap">
+                    <button
+                      type="button"
+                      className="tile"
+                      data-focus-id={'collection-item:' + child.Id}
+                      onClick={() => childOpen(child)}
+                    >
+                      <div className="tile-image">
+                        <div className="art">
+                          {child.Poster || child.Frame ? (
+                            <img src={child.Poster || child.Frame} alt="" loading="lazy" />
+                          ) : null}
+                        </div>
+                      </div>
+                      <span className="tile-title">{child.Name}</span>
+                      <span className="tile-meta">
+                        {[child.Type === 'Series' ? 'TV show' : child.Type, child.ProductionYear]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </span>
+                    </button>
+                    {editingCollection && (
+                      <button
+                        type="button"
+                        className="collection-remove-btn"
+                        aria-label={`Remove ${child.Name} from ${item.Name}`}
+                        onClick={() => {
+                          void call('remove_from_collection', {
+                            collectionId: item.Id,
+                            itemIds: [child.Id],
+                          })
+                            .then(() => {
+                              notify(`Removed “${child.Name}” from ${item.Name}`);
+                              setRefresh((x) => x + 1);
+                            })
+                            .catch((e) => notify(message(e)));
+                        }}
+                      >
+                        <X aria-hidden="true" />
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            ) : !loading ? (
+              <StateMessage
+                title="This collection is empty"
+                body="Add movies or TV shows to start building this collection."
+                action={
+                  <button className="pill primary" onClick={() => setShowAddTitlesToBoxSet(true)}>
+                    <Plus />
+                    Add titles
+                  </button>
+                }
+              />
+            ) : null}
+          </section>
         ) : (
           <Shelf name={titleChildren} items={children} frame={item.Type === 'Season'} onOpen={open} />
         )}
@@ -1197,6 +1396,24 @@ function TitlePage({
           onOpen={(p) => open({ ...p, Type: 'Person' })}
         />
       </div>
+      {showAddToCollection && (
+        <AddToCollectionModal
+          item={item}
+          onClose={() => setShowAddToCollection(false)}
+          notify={notify}
+        />
+      )}
+      {showAddTitlesToBoxSet && item.Type === 'BoxSet' && (
+        <CollectionTitlesModal
+          mode="add"
+          collectionId={item.Id}
+          collectionName={item.Name}
+          existingIds={children.map((c) => c.Id)}
+          onDone={() => setRefresh((x) => x + 1)}
+          onClose={() => setShowAddTitlesToBoxSet(false)}
+          notify={notify}
+        />
+      )}
       {(item.Type === 'Series' || item.Type === 'Movie') && (
         <LibrarySeerrSection
           seerr={seerr.match}

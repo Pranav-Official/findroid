@@ -430,6 +430,7 @@ pub async fn browse(
     sort: Option<String>,
     order: Option<String>,
     unwatched: bool,
+    collections_only: Option<bool>,
 ) -> Result<Value> {
     let p = app.profile()?;
     let start = start.to_string();
@@ -439,20 +440,28 @@ pub async fn browse(
         (false, true) => "IsUnplayed",
         (false, false) => "",
     };
+    let only_collections = collections_only.unwrap_or(false);
+    let include_types = if only_collections {
+        "BoxSet"
+    } else {
+        "Movie,Series,BoxSet,Video"
+    };
     let mut query = vec![
         ("UserId", p.user_id.as_str()),
         ("Fields", FIELDS),
         ("StartIndex", &start),
         ("Limit", "60"),
         ("Recursive", "true"),
-        ("IncludeItemTypes", "Movie,Series,BoxSet,Video"),
+        ("IncludeItemTypes", include_types),
         ("EnableTotalRecordCount", "true"),
         ("SortBy", sort.as_deref().unwrap_or("SortName")),
         ("SortOrder", order.as_deref().unwrap_or("Ascending")),
     ];
-    if let Some(parent) = &parent {
-        validate_id(parent)?;
-        query.push(("ParentId", parent));
+    if !only_collections {
+        if let Some(parent) = &parent {
+            validate_id(parent)?;
+            query.push(("ParentId", parent));
+        }
     }
     if let Some(search) = &search {
         query.push(("SearchTerm", search));
@@ -593,6 +602,111 @@ pub async fn item_action(
 pub async fn scan_library(app: State<'_, App>) -> Result<()> {
     let p = app.profile()?;
     checked(app.request(&p, Method::POST, "Library/Refresh")?).await?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn list_collections(app: State<'_, App>) -> Result<Vec<Value>> {
+    let p = app.profile()?;
+    let data = app
+        .get(
+            &p,
+            "Items",
+            &[
+                ("UserId", p.user_id.as_str()),
+                ("IncludeItemTypes", "BoxSet"),
+                ("Recursive", "true"),
+                ("SortBy", "SortName"),
+                ("SortOrder", "Ascending"),
+                ("Fields", FIELDS),
+            ],
+        )
+        .await?;
+    Ok(app.list(&p, data))
+}
+
+#[tauri::command]
+pub async fn create_collection(
+    app: State<'_, App>,
+    name: String,
+    ids: Vec<String>,
+) -> Result<Value> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        return Err("Enter a collection name.".into());
+    }
+    for id in &ids {
+        validate_id(id)?;
+    }
+    let p = app.profile()?;
+    let joined = ids.join(",");
+    let mut query = vec![("Name", trimmed), ("IsLocked", "false")];
+    if !joined.is_empty() {
+        query.push(("Ids", joined.as_str()));
+    }
+    let created: Value = checked(app.request(&p, Method::POST, "Collections")?.query(&query))
+        .await?
+        .json()
+        .await
+        .map_err(|_| "Jellyfin returned an unreadable collection response.")?;
+    Ok(created)
+}
+
+#[tauri::command]
+pub async fn add_to_collection(
+    app: State<'_, App>,
+    collection_id: String,
+    item_ids: Vec<String>,
+) -> Result<()> {
+    validate_id(&collection_id)?;
+    if item_ids.is_empty() {
+        return Err("Choose at least one title to add.".into());
+    }
+    for id in &item_ids {
+        validate_id(id)?;
+    }
+    let p = app.profile()?;
+    let joined = item_ids.join(",");
+    checked(
+        app.request(&p, Method::POST, &format!("Collections/{collection_id}/Items"))?
+            .query(&[("ids", joined.as_str())]),
+    )
+    .await?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn remove_from_collection(
+    app: State<'_, App>,
+    collection_id: String,
+    item_ids: Vec<String>,
+) -> Result<()> {
+    validate_id(&collection_id)?;
+    if item_ids.is_empty() {
+        return Err("Choose at least one title to remove.".into());
+    }
+    for id in &item_ids {
+        validate_id(id)?;
+    }
+    let p = app.profile()?;
+    let joined = item_ids.join(",");
+    checked(
+        app.request(
+            &p,
+            Method::DELETE,
+            &format!("Collections/{collection_id}/Items"),
+        )?
+        .query(&[("ids", joined.as_str())]),
+    )
+    .await?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn delete_collection(app: State<'_, App>, collection_id: String) -> Result<()> {
+    validate_id(&collection_id)?;
+    let p = app.profile()?;
+    checked(app.request(&p, Method::DELETE, &format!("Items/{collection_id}"))?).await?;
     Ok(())
 }
 
