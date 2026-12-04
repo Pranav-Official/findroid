@@ -1107,6 +1107,9 @@ function TitlePage({
   const [showAddToCollection, setShowAddToCollection] = useState(false);
   const [showAddTitlesToBoxSet, setShowAddTitlesToBoxSet] = useState(false);
   const [editingCollection, setEditingCollection] = useState(false);
+  const [collectionSort, setCollectionSort] = useState<'year' | 'title' | 'rating' | 'default'>('year');
+  const [collectionOrder, setCollectionOrder] = useState<'asc' | 'desc'>('asc');
+  const [collectionUnwatched, setCollectionUnwatched] = useState(false);
   const [confirmDeleteCollection, setConfirmDeleteCollection] = useState(false);
   const { item, children } = detail;
   const saved = later.some((i) => i.Id === item.Id);
@@ -1323,27 +1326,113 @@ function TitlePage({
             notify={notify}
           />
         ) : item.Type === 'BoxSet' ? (
+          (() => {
+            const sortOptions: { key: 'year' | 'title' | 'rating' | 'default'; label: string }[] = [
+              { key: 'year', label: 'Release year' },
+              { key: 'title', label: 'Title' },
+              { key: 'rating', label: 'Rating' },
+              { key: 'default', label: 'Jellyfin order' },
+            ];
+            const sortIdx = Math.max(
+              0,
+              sortOptions.findIndex((o) => o.key === collectionSort),
+            );
+            const filtered = collectionUnwatched
+              ? children.filter((c) => !c.UserData?.Played)
+              : children;
+            const sortedChildren = [...filtered].sort((a, b) => {
+              const dir = collectionOrder === 'asc' ? 1 : -1;
+              if (collectionSort === 'year') {
+                const ya = a.ProductionYear ?? 9999;
+                const yb = b.ProductionYear ?? 9999;
+                if (ya !== yb) return (ya - yb) * dir;
+                return a.Name.localeCompare(b.Name) * dir;
+              }
+              if (collectionSort === 'title') {
+                return a.Name.localeCompare(b.Name) * dir;
+              }
+              if (collectionSort === 'rating') {
+                const ra = a.CommunityRating ?? 0;
+                const rb = b.CommunityRating ?? 0;
+                if (ra !== rb) return (rb - ra) * dir;
+                return a.Name.localeCompare(b.Name);
+              }
+              return collectionOrder === 'asc' ? 0 : -1;
+            });
+            const orderLabel =
+              collectionSort === 'title'
+                ? collectionOrder === 'asc'
+                  ? 'A–Z'
+                  : 'Z–A'
+                : collectionSort === 'rating'
+                  ? collectionOrder === 'asc'
+                    ? 'High–Low'
+                    : 'Low–High'
+                  : collectionOrder === 'asc'
+                    ? 'Oldest'
+                    : 'Newest';
+            return (
           <section className="collection-items-section">
             <div className="collection-items-head">
               <h2>
                 {titleChildren}
-                {children.length > 0 && <span className="collection-count-pill">{children.length}</span>}
+                {children.length > 0 && (
+                  <span className="collection-count-pill">
+                    {collectionUnwatched ? `${sortedChildren.length} / ${children.length}` : children.length}
+                  </span>
+                )}
               </h2>
               {children.length > 0 && (
-                <button
-                  type="button"
-                  className="choice"
-                  aria-pressed={editingCollection}
-                  onClick={() => setEditingCollection((v) => !v)}
-                >
-                  <Pencil aria-hidden="true" />
-                  {editingCollection ? 'Done editing' : 'Edit items'}
-                </button>
+                <div className="collection-items-controls" data-focus-row>
+                  <button
+                    type="button"
+                    className="choice"
+                    onClick={() =>
+                      setCollectionSort(sortOptions[(sortIdx + 1) % sortOptions.length].key)
+                    }
+                  >
+                    <ArrowUpDown aria-hidden="true" />
+                    {sortOptions[sortIdx].label}
+                  </button>
+                  <button
+                    type="button"
+                    className="choice"
+                    aria-label={`Sort order: ${orderLabel}`}
+                    onClick={() =>
+                      setCollectionOrder((o) => (o === 'asc' ? 'desc' : 'asc'))
+                    }
+                  >
+                    {collectionOrder === 'asc' ? (
+                      <ArrowUp aria-hidden="true" />
+                    ) : (
+                      <ArrowDown aria-hidden="true" />
+                    )}
+                    {orderLabel}
+                  </button>
+                  <button
+                    type="button"
+                    className="choice"
+                    aria-pressed={collectionUnwatched}
+                    onClick={() => setCollectionUnwatched((v) => !v)}
+                  >
+                    <EyeOff aria-hidden="true" />
+                    Unwatched
+                  </button>
+                  <button
+                    type="button"
+                    className="choice"
+                    aria-pressed={editingCollection}
+                    onClick={() => setEditingCollection((v) => !v)}
+                  >
+                    <Pencil aria-hidden="true" />
+                    {editingCollection ? 'Done editing' : 'Edit items'}
+                  </button>
+                </div>
               )}
             </div>
-            {children.length > 0 ? (
+            {sortedChildren.length > 0 ? (
               <div className="tiles collection-tiles">
-                {children.map((child) => (
+                {sortedChildren.map((child) => (
                   <div key={child.Id} className="collection-item-wrap">
                     <button
                       type="button"
@@ -1389,6 +1478,16 @@ function TitlePage({
                   </div>
                 ))}
               </div>
+            ) : children.length > 0 && collectionUnwatched ? (
+              <StateMessage
+                title="All titles watched"
+                body="Turn off the Unwatched filter to see every title in this collection."
+                action={
+                  <button className="pill secondary" onClick={() => setCollectionUnwatched(false)}>
+                    Show all titles
+                  </button>
+                }
+              />
             ) : !loading ? (
               <StateMessage
                 title="This collection is empty"
@@ -1402,6 +1501,8 @@ function TitlePage({
               />
             ) : null}
           </section>
+            );
+          })()
         ) : (
           <Shelf name={titleChildren} items={children} frame={item.Type === 'Season'} onOpen={open} />
         )}

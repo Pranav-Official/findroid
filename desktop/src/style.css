@@ -4065,11 +4065,18 @@ select {
 }
 .collection-items-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem;
+  gap: 0.75rem 1rem;
   padding-bottom: 0.85rem;
   border-bottom: 1px solid var(--line);
+}
+.collection-items-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
 }
 .collection-items-head h2 {
   display: inline-flex;
