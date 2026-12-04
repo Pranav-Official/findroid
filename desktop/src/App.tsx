@@ -9,6 +9,7 @@ import {
   ArrowUpDown,
   Bookmark,
   Cast,
+  LibraryBig,
   Check,
   Clock3,
   Download,
@@ -41,9 +42,10 @@ import {
   ChoiceList,
   type HeroSlide,
 } from './Theater';
+import { SearchStatus } from './SearchPresentation';
 import { Settings } from './Settings';
 import { AddToCollectionModal, CollectionTitlesModal } from './Collections';
-import { Seerr, SeerrDetails, type Connection, type Title } from './Seerr';
+import { Seerr, SeerrDetails, UnifiedSeerrResults, type Connection, type Title } from './Seerr';
 import { CombinedSeasonsSection, LibrarySeerrSection, useLibrarySeerr } from './LibrarySeerr';
 import { Player, type Playing } from './Player';
 import { ConnectSheet, type LocalPlaybackSnapshot } from './ConnectSheet';
@@ -567,7 +569,7 @@ export function App() {
               aria-label="Search"
               data-focus-id="nav-search"
               aria-current={route.view === 'search' ? 'page' : undefined}
-              onClick={() => go({ view: 'search' }, true)}
+              onClick={() => route.view === 'search' ? focusTarget('search-text') : go({ view: 'search' }, true)}
             >
               <Search />
             </button>
@@ -672,6 +674,8 @@ export function App() {
               <Browse
                 search
                 initialQuery={remoteSearch}
+                onSeerrOpen={(title, connection) => go({ view: 'seerr-title', title, connection })}
+                onSeerrConnect={() => go({ view: 'discover' }, true)}
                 onOpen={open}
                 refresh={refresh}
               />
@@ -816,7 +820,11 @@ function Browse({
   refresh,
   favorite,
   notify,
+  onSeerrOpen,
+  onSeerrConnect,
 }: {
+  onSeerrOpen?: (title: Title, connection: Connection) => void;
+  onSeerrConnect?: () => void;
   libraries?: Item[];
   search?: boolean;
   initialQuery?: string;
@@ -836,8 +844,13 @@ function Browse({
   const [shelvesError, setShelvesError] = useState('');
   const [expandedShelfId, setExpandedShelfId] = useState<string | null>(null);
   const [query, setQuery] = useState(initialQuery ?? '');
+  const [showAllSearch, setShowAllSearch] = useState(false);
   useEffect(() => {
-    if (search && initialQuery) setQuery(initialQuery);
+    if (!search || initialQuery === undefined) return;
+    setQuery(initialQuery);
+    setPage(undefined);
+    setStart(0);
+    setShowAllSearch(false);
   }, [search, initialQuery]);
   const [keyboard, setKeyboard] = useState(false);
   const [sort, setSort] = useState('SortName');
@@ -957,14 +970,15 @@ function Browse({
       active = false;
       observer.disconnect();
     };
-  }, [hasMore, busy, error, page]);
+  }, [hasMore, busy, error, page, showAllSearch]);
   function reset(action: () => void) {
+    setShowAllSearch(false);
     setPage(undefined);
     setStart(0);
     action();
     document.querySelector('.content')?.scrollTo(0, 0);
   }
-  const heading = search ? 'Search' : favorite ? 'Favorites' : 'Library';
+  const heading = favorite ? 'Favorites' : 'Library';
   const sorts = [
     ['SortName', 'Title'],
     ['DateCreated', 'Date added'],
@@ -979,6 +993,106 @@ function Browse({
     setKeyboard(false);
     focusTarget('search-text');
   }
+  if (search) {
+    const setSearchText = (value: string) => reset(() => setQuery(value));
+    const libraryCount = page?.total ?? page?.items.length ?? 0;
+    return (
+      <section className="page search-page" onKeyDown={(event) => {
+        if (keyboard && isBackKey(event.key)) {
+          event.preventDefault();
+          event.stopPropagation();
+          closeKeyboard();
+        }
+      }}>
+        <header className="search-header">
+          <h1>Search</h1>
+          <div className="search-field" data-focus-row>
+            <Search aria-hidden="true" />
+            <input
+              type="text"
+              data-initial
+              data-focus-id="search-text"
+              data-remote-text
+              placeholder="Search movies and shows"
+              aria-label="Search movies and shows"
+              value={query}
+              onChange={(event) => setSearchText(event.target.value)}
+            />
+            {query && (
+              <button className="icon-button" aria-label="Clear search" onClick={() => {
+                setSearchText('');
+                focusTarget('search-text');
+              }}>
+                <X aria-hidden="true" />
+              </button>
+            )}
+            <button
+              className="icon-button search-keyboard-toggle"
+              aria-label="On-screen keyboard"
+              title="On-screen keyboard"
+              aria-expanded={keyboard}
+              onClick={() => {
+                if (keyboard) closeKeyboard();
+                else {
+                  setKeyboard(true);
+                  requestAnimationFrame(() => focusTarget('keyboard-start'));
+                }
+              }}
+            >
+              <KeyboardIcon aria-hidden="true" />
+            </button>
+          </div>
+        </header>
+        {keyboard && <Keyboard query={query} setQuery={setSearchText} close={closeKeyboard} />}
+        {!query.trim() ? (
+          <SearchStatus kind="idle" label="Find your next watch"
+            detail="Search your Jellyfin library and Seerr together." />
+        ) : (
+          <>
+            <section className="search-source" aria-labelledby="search-library-heading">
+              <div className="search-source-header">
+                <h2 id="search-library-heading"><LibraryBig aria-hidden="true" /> Your library</h2>
+                {libraryCount > 5 && (
+                  <button className="explore-see-all" aria-expanded={showAllSearch}
+                    onClick={() => setShowAllSearch(!showAllSearch)}>
+                    {showAllSearch ? 'Show fewer' : `See all ${libraryCount}`}
+                    {!showAllSearch && <ArrowRight aria-hidden="true" />}
+                  </button>
+                )}
+              </div>
+              {!!page?.items.length && (showAllSearch ? (
+                <Listing items={page.items} onOpen={onOpen} name="search-library" />
+              ) : (
+                <div className="search-library-preview" data-focus-row>
+                  {page.items.slice(0, 5).map((item) => (
+                    <OpenTitle key={item.Id} item={item} focusId={'search-library:' + item.Id}
+                      onOpen={() => onOpen(item)} />
+                  ))}
+                </div>
+              ))}
+              {error ? (
+                <SearchStatus kind="error" label="Couldn’t search your library" detail={error}
+                  action={<button className="explore-see-all" onClick={() => setRetry((n) => n + 1)}>Retry</button>} />
+              ) : !page ? (
+                <SearchStatus kind="loading" label="Searching your library…" />
+              ) : !page.items.length ? (
+                <SearchStatus kind="empty" label="No matches in your library" />
+              ) : busy ? (
+                <SearchStatus kind="loading" label="Loading more library titles…" />
+              ) : null}
+              {showAllSearch && hasMore && <div ref={loadMoreRef} aria-hidden="true" />}
+            </section>
+            {onSeerrOpen && onSeerrConnect && (
+              <div hidden={showAllSearch}>
+                <UnifiedSeerrResults query={query.trim()} onOpen={onSeerrOpen} onConnect={onSeerrConnect} />
+              </div>
+            )}
+          </>
+        )}
+      </section>
+    );
+  }
+
   return (
     <section
       className={'page browse' + (favorite ? ' favorites' : '')}
@@ -987,9 +1101,6 @@ function Browse({
           event.preventDefault();
           event.stopPropagation();
           closeShelf();
-        } else if (keyboard && isBackKey(event.key)) {
-          event.preventDefault();
-          closeKeyboard();
         }
       }}
     >
@@ -998,36 +1109,6 @@ function Browse({
           <h1>{heading}</h1>
         </header>
       )}
-      {search ? (
-        <>
-          <div className="search-bar">
-            <Search />
-            <input
-              data-initial
-              data-focus-id="search-text"
-              data-remote-text
-              placeholder="Search movies and shows"
-              aria-label="Search movies and shows"
-              value={query}
-              onChange={(e) => reset(() => setQuery(e.target.value))}
-            />
-            <button
-              className="pill secondary"
-              aria-expanded={keyboard}
-              onClick={() => {
-                setKeyboard(!keyboard);
-                if (!keyboard) requestAnimationFrame(() => focusTarget('keyboard-start'));
-              }}
-            >
-              <KeyboardIcon />
-              Keyboard
-            </button>
-          </div>
-          {keyboard && (
-            <Keyboard query={query} setQuery={(q) => reset(() => setQuery(q))} close={closeKeyboard} />
-          )}
-        </>
-      ) : (
         <div className="browse-toolbar">
           {!favorite && (
             <ChoiceList
@@ -1097,7 +1178,6 @@ function Browse({
             )}
           </div>
         </div>
-      )}
       {isExplore ? (
         (() => {
           const activeShelf: LibraryShelf | undefined = expandedShelfId

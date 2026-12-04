@@ -29,13 +29,13 @@ class SearchViewModel @Inject constructor(private val repository: JellyfinReposi
                     return@launch
                 }
 
-                _state.emit(_state.value.copy(loading = true))
+                _state.emit(SearchState(loading = true, query = query))
                 val items = repository.getSearchItems(query)
 
-                _state.emit(SearchState(items = items, loading = false))
+                _state.emit(SearchState(items = items, loading = false, query = query))
             } catch (_: CancellationException) {} catch (e: Exception) {
                 Timber.e(e)
-                _state.emit(_state.value.copy(loading = false))
+                _state.emit(SearchState(query = query, error = true))
             }
         }
     }

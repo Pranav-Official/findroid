@@ -30,7 +30,6 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
@@ -66,7 +65,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -96,7 +94,6 @@ internal fun SeerrScreen(viewModel: SeerrViewModel = hiltViewModel()) {
     val connection = state.connection
     val grid = rememberLazyGridState()
     var filtersOpen by remember { mutableStateOf(false) }
-    var search by rememberSaveable(state.query) { mutableStateOf(state.query) }
     var reconnect by remember(connection, state.configuring) { mutableStateOf(false) }
     BackHandler(state.selected != null || state.configuring) {
         if (state.selected != null) viewModel.closeTitle() else viewModel.configure(false)
@@ -113,7 +110,6 @@ internal fun SeerrScreen(viewModel: SeerrViewModel = hiltViewModel()) {
             close = { filtersOpen = false },
             apply = {
                 filtersOpen = false
-                search = ""
                 viewModel.applyFilters(it)
                 grid.requestScrollToItem(0)
             },
@@ -162,12 +158,6 @@ internal fun SeerrScreen(viewModel: SeerrViewModel = hiltViewModel()) {
                         viewModel.load(append = true)
                     }
                 }
-                val focus = LocalFocusManager.current
-                val submit = {
-                    focus.clearFocus()
-                    viewModel.search(search)
-                    grid.requestScrollToItem(0)
-                }
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(139.dp),
                     modifier = Modifier.fillMaxSize(),
@@ -194,41 +184,6 @@ internal fun SeerrScreen(viewModel: SeerrViewModel = hiltViewModel()) {
                                     )
                                 }
                             }
-                            OutlinedTextField(
-                                value = search,
-                                onValueChange = { search = it },
-                                modifier = Modifier.fillMaxWidth(),
-                                placeholder = { Text(stringResource(R.string.seerr_search)) },
-                                leadingIcon = {
-                                    IconButton(onClick = submit, enabled = search.isNotBlank()) {
-                                        Icon(
-                                            painterResource(CoreR.drawable.ic_search),
-                                            stringResource(R.string.seerr_search),
-                                        )
-                                    }
-                                },
-                                trailingIcon =
-                                    if (search.isNotEmpty())
-                                        ({
-                                            IconButton(
-                                                onClick = {
-                                                    search = ""
-                                                    viewModel.search("")
-                                                    grid.requestScrollToItem(0)
-                                                },
-                                            ) {
-                                                Icon(
-                                                    painterResource(CoreR.drawable.ic_x),
-                                                    stringResource(R.string.seerr_clear),
-                                                )
-                                            }
-                                        })
-                                    else null,
-                                shape = RoundedCornerShape(16.dp),
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                                keyboardActions = KeyboardActions(onSearch = { submit() }),
-                            )
                             Row(
                                 Modifier.horizontalScroll(rememberScrollState()),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -236,19 +191,15 @@ internal fun SeerrScreen(viewModel: SeerrViewModel = hiltViewModel()) {
                             ) {
                                 SeerrFeed.entries.forEach { feed ->
                                     FilterChip(
-                                        selected = state.feed == feed && state.query.isBlank(),
+                                        selected = state.feed == feed,
                                         onClick = {
-                                            search = ""
                                             viewModel.selectFeed(feed)
                                             grid.requestScrollToItem(0)
                                         },
                                         label = { Text(stringResource(feed.label())) },
                                     )
                                 }
-                                if (
-                                    state.query.isBlank() &&
-                                        state.feed in listOf(SeerrFeed.Movies, SeerrFeed.Shows)
-                                ) {
+                                if (state.feed in listOf(SeerrFeed.Movies, SeerrFeed.Shows)) {
                                     val activeCount =
                                         filterCount(state.filters[state.feed].orEmpty())
                                     FilterChip(
@@ -280,7 +231,8 @@ internal fun SeerrScreen(viewModel: SeerrViewModel = hiltViewModel()) {
                                 onClick = { viewModel.open(request.title) },
                                 shape = RoundedCornerShape(16.dp),
                                 color = MaterialTheme.colorScheme.surfaceContainer,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                border =
+                                    BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             ) {
                                 Row(
                                     Modifier.fillMaxWidth().padding(12.dp),
@@ -374,7 +326,8 @@ internal fun SeerrScreen(viewModel: SeerrViewModel = hiltViewModel()) {
                                                     1.dp,
                                                     when {
                                                         isGood -> ProjectorLime.copy(alpha = 0.45f)
-                                                        isBlocked -> ProjectorCoral.copy(alpha = 0.45f)
+                                                        isBlocked ->
+                                                            ProjectorCoral.copy(alpha = 0.45f)
                                                         else -> Color(0x55D8B9FF)
                                                     },
                                                 ),
@@ -429,10 +382,6 @@ internal fun SeerrScreen(viewModel: SeerrViewModel = hiltViewModel()) {
                                         ),
                                         style = MaterialTheme.typography.titleLarge,
                                     )
-                                    if (state.query.isNotBlank())
-                                        TextButton(onClick = { viewModel.search(state.query) }) {
-                                            Text(stringResource(R.string.seerr_search_again))
-                                        }
                                     if (requests)
                                         Text(
                                             stringResource(R.string.seerr_no_requests_hint),
@@ -644,7 +593,7 @@ private fun SeerrSetup(
 }
 
 @Composable
-private fun SeerrDetails(
+internal fun SeerrDetails(
     title: SeerrTitle,
     state: SeerrState,
     connection: SeerrConnection,

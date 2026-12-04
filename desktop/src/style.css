@@ -948,18 +948,6 @@ select {
   cursor: pointer;
   min-height: 2.75rem;
 }
-.search-bar {
-  display: flex;
-  align-items: center;
-  gap: 0.8rem;
-  width: min(100%, 48rem);
-}
-.search-bar > input {
-  flex: 1;
-}
-.search-bar > svg {
-  color: var(--lime);
-}
 .keyboard {
   display: flex;
   flex-direction: column;
@@ -1648,34 +1636,6 @@ select {
   gap: 0.38rem;
   flex-wrap: nowrap;
 }
-.seerr-search {
-  display: flex;
-  align-items: center;
-  min-width: min(13.5rem, 100%);
-  padding: 0.18rem 0.25rem 0.18rem 0.45rem;
-  border-radius: 999px;
-  border: 1px solid var(--line);
-  background: var(--deep);
-  transition: border-color 150ms ease, background 150ms ease;
-}
-.seerr-search:focus-within {
-  border-color: color-mix(in srgb, var(--lime) 55%, transparent);
-  background: var(--raised);
-}
-.seerr-search input {
-  min-width: 0;
-  flex: 1;
-  width: 10rem;
-  padding: 0.36rem 0.45rem;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-}
-.seerr-search .icon-button {
-  width: 2.1rem;
-  height: 2.1rem;
-}
-
 .seerr-mag-lead {
   display: grid;
   grid-template-columns: minmax(0, 1.48fr) minmax(0, 1fr);
@@ -1889,9 +1849,6 @@ select {
 
 .seerr-page-end {
   height: 1px;
-}
-.seerr-results {
-  margin: 1.2rem 0 0.75rem;
 }
 .tiles.seerr-tiles {
   display: grid;
@@ -4293,4 +4250,121 @@ select {
 }
 .explore-expanded-title h2 {
   margin: 0;
+}
+
+.search-page {
+  padding-block: 1.7rem 3rem;
+  overflow-anchor: none;
+}
+.search-header {
+  display: grid;
+  gap: .8rem;
+  margin-bottom: 1.45rem;
+}
+.search-page .search-header h1 {
+  font-size: 2.35rem;
+  letter-spacing: -.035em;
+}
+.search-field {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+  min-height: 2.8rem;
+  width: min(100%, 34rem);
+  padding-inline: .85rem .35rem;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--raised);
+  color: var(--dim);
+}
+.search-field:focus-within {
+  border-color: var(--lime);
+}
+.search-field > svg { width: 1.12rem; flex: none; }
+.search-field input[type="text"] {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  outline: none;
+  padding: .6rem .25rem;
+  color: var(--ivory);
+  caret-color: var(--lime);
+  font-size: 1rem;
+}
+.search-field input::placeholder { color: var(--dim); }
+.search-field input::selection { color: var(--on-accent); background: var(--lime); }
+.search-field input[type="text"]:focus-visible { outline: none; }
+.search-field .icon-button {
+  flex: none;
+  padding: 0;
+  width: 2rem;
+  height: 2rem;
+}
+.search-keyboard-toggle[aria-expanded='true'] { color: var(--lime); }
+.search-source {
+  border-top: 1px solid var(--line);
+  padding-top: .85rem;
+  margin-top: 1.35rem;
+}
+.search-source-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .35rem .8rem;
+  margin-bottom: .7rem;
+}
+.search-source-header h2 {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+  font-size: 1.26rem;
+  letter-spacing: -.025em;
+}
+.search-source-header h2 svg { width: .95rem; color: var(--dim); }
+.search-library-preview {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(6rem, 8rem);
+  justify-content: start;
+  gap: .7rem;
+  padding: .2rem .2rem .45rem;
+  margin-inline: -.2rem;
+  overflow-x: auto;
+  scroll-padding-inline: .2rem;
+}
+.search-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .65rem;
+  min-height: 2.8rem;
+  padding: .5rem .65rem;
+  border-radius: 12px;
+  background: var(--raised);
+  color: var(--dim);
+  font-size: .83rem;
+}
+.search-status-icon {
+  display: grid;
+  place-items: center;
+  width: 1.7rem;
+  height: 1.7rem;
+  flex: none;
+}
+.search-status-icon svg { width: 1.1rem; }
+.search-status[data-kind='error'] .search-status-icon { color: var(--coral); }
+.search-status[data-kind='idle'] {
+  max-width: 34rem;
+  padding: .9rem .75rem;
+}
+.search-status[data-kind='idle'] .search-status-label { color: var(--ivory); font-weight: 650; }
+.search-status-detail { margin-top: .15rem; font-size: .78rem; overflow-wrap: anywhere; }
+.search-status > div { flex: 1 1 12rem; min-width: 0; }
+.search-status[data-kind='loading'] svg { animation: search-spin 1s linear infinite; }
+@keyframes search-spin { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) {
+  .search-status[data-kind='loading'] svg { animation: none; }
 }

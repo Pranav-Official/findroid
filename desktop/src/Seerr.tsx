@@ -13,16 +13,14 @@ import {
   Check,
   ChevronDown,
   Compass,
-  Keyboard as KeyboardIcon,
   Link2,
-  Search,
   SlidersHorizontal,
   Star,
-  X,
 } from 'lucide-react';
 import { focusTarget, isBackKey } from './focus';
+import { SearchStatus } from './SearchPresentation';
 import { FittedTitle } from './FittedTitle';
-import { Artwork, Keyboard, StateMessage } from './Theater';
+import { Artwork, StateMessage } from './Theater';
 import { call, message } from './model';
 import { SeerrFilters, filterCount, type Filters } from './SeerrFilters';
 import { DetailSummary, SeerrMetadata, type RichMetadata } from './SeerrMetadata';
@@ -173,12 +171,9 @@ export function Seerr({ username }: { username: string }) {
   const [connectionError, setConnectionError] = useState('');
   const [opening, setOpening] = useState(true);
   const [feed, setFeed] = useState<Feed>('trending');
-  const [draft, setDraft] = useState('');
   const [filters, setFilters] = useState<{ movie: Filters; tv: Filters }>({ movie: {}, tv: {} });
   const [filterOpen, setFilterOpen] = useState(false);
   const activeFilters = feed === 'movie' || feed === 'tv' ? filters[feed] : undefined;
-  const [query, setQuery] = useState('');
-  const [keyboard, setKeyboard] = useState(false);
   const [titles, setTitles] = useState<Title[]>([]);
   const [requests, setRequests] = useState<MemberRequest[]>([]);
   const [more, setMore] = useState(false);
@@ -230,7 +225,7 @@ export function Seerr({ username }: { username: string }) {
         } else {
           const result = await call<TitlePage>('seerr_browse', {
             feed,
-            query,
+            query: '',
             page,
             filters: activeFilters,
           });
@@ -250,7 +245,7 @@ export function Seerr({ username }: { username: string }) {
         }
       }
     },
-    [feed, query, activeFilters],
+    [feed, activeFilters],
   );
 
   useEffect(() => {
@@ -301,20 +296,6 @@ export function Seerr({ username }: { username: string }) {
     setSelected(previous);
     if (previous) top();
   }
-  function search() {
-    if (feed === 'requests') setFeed('trending');
-    if (query === draft.trim()) setRefresh((value) => value + 1);
-    setQuery(draft.trim());
-    setKeyboard(false);
-  }
-  function changeFeed(next: Feed) {
-    if (next === feed && !query) return;
-    setFeed(next);
-    setDraft('');
-    setQuery('');
-    setKeyboard(false);
-  }
-
   const hasContent = feed === 'requests' ? requests.length > 0 : titles.length > 0;
   return (
     <section
@@ -323,13 +304,9 @@ export function Seerr({ username }: { username: string }) {
       aria-label="Seerr Discover"
       onKeyDown={(event) => {
         if (!isBackKey(event.key) || event.defaultPrevented) return;
-        if (keyboard) {
-          setKeyboard(false);
-          focusTarget('seerr-keyboard');
-        } else if (configuring) {
-          setConfiguring(false);
-          requestAnimationFrame(() => focusTarget('seerr-connection'));
-        } else return;
+        if (!configuring) return;
+        setConfiguring(false);
+        requestAnimationFrame(() => focusTarget('seerr-connection'));
         event.preventDefault();
         event.stopPropagation();
       }}
@@ -363,8 +340,6 @@ export function Seerr({ username }: { username: string }) {
             setConnection(next);
             setConfiguring(false);
             setFeed('trending');
-            setDraft('');
-            setQuery('');
             requestAnimationFrame(() => focusTarget());
           }}
         />
@@ -381,7 +356,7 @@ export function Seerr({ username }: { username: string }) {
                 detailHistory.current = [];
                 setSelected(undefined);
                 setRefresh((value) => value + 1);
-                changeFeed('requests');
+                setFeed('requests');
                 requestAnimationFrame(() => focusTarget('seerr-tab-requests'));
               }}
             />
@@ -408,62 +383,15 @@ export function Seerr({ username }: { username: string }) {
                     <button
                       key={key}
                       className="choice"
-                      aria-pressed={feed === key && !query}
+                      aria-pressed={feed === key}
                       data-initial={key === 'trending' ? true : undefined}
                       data-focus-id={'seerr-tab-' + key}
-                      onClick={() => changeFeed(key)}
+                      onClick={() => setFeed(key)}
                     >
                       {label}
                     </button>
                   ))}
                 </nav>
-                <form
-                  className="seerr-search"
-                  aria-label="Search Seerr"
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    search();
-                  }}
-                >
-                  <input
-                    aria-label="Search movies and shows"
-                    placeholder="Search Seerr…"
-                    value={draft}
-                    data-remote-text
-                    data-focus-id="seerr-search"
-                    onChange={(event) => setDraft(event.target.value)}
-                  />
-                  <button className="icon-button" type="submit" aria-label="Search Seerr">
-                    <Search />
-                  </button>
-                  {draft && (
-                    <button
-                      type="button"
-                      className="icon-button"
-                      aria-label="Clear search"
-                      onClick={() => {
-                        setDraft('');
-                        setQuery('');
-                        focusTarget('seerr-search');
-                      }}
-                    >
-                      <X />
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className="icon-button"
-                    aria-label="On-screen keyboard"
-                    aria-expanded={keyboard}
-                    data-focus-id="seerr-keyboard"
-                    onClick={() => {
-                      setKeyboard(!keyboard);
-                      if (!keyboard) requestAnimationFrame(() => focusTarget('keyboard-start'));
-                    }}
-                  >
-                    <KeyboardIcon />
-                  </button>
-                </form>
               </div>
             </header>
             {filterOpen && (feed === 'movie' || feed === 'tv') && (
@@ -482,17 +410,6 @@ export function Seerr({ username }: { username: string }) {
                 }}
               />
             )}
-            {keyboard && (
-              <Keyboard
-                query={draft}
-                setQuery={setDraft}
-                close={() => {
-                  search();
-                  requestAnimationFrame(() => focusTarget('seerr-search'));
-                }}
-              />
-            )}
-            {query && <h2 className="seerr-results">Results for “{query}”</h2>}
             {feed === 'requests' ? (
               <div className="seerr-requests">
                 {requests.map((request) => {
@@ -528,7 +445,7 @@ export function Seerr({ username }: { username: string }) {
                 })}
               </div>
             ) : (() => {
-              const showMagazineLead = !query && titles.length >= 4;
+              const showMagazineLead = titles.length >= 4;
               const lead = showMagazineLead ? titles[0] : undefined;
               const rising = showMagazineLead ? titles.slice(1, 4) : [];
               const gridTitles = showMagazineLead ? titles.slice(4) : titles;
@@ -614,7 +531,7 @@ export function Seerr({ username }: { username: string }) {
                       </div>
                     </div>
                   )}
-                  {!query && (feed === 'movie' || feed === 'tv') && (
+                  {feed === 'movie' || feed === 'tv' && (
                     <div className="seerr-mag-ribbon" data-focus-row>
                       {quickGenres[feed].map((g) => (
                         <button
@@ -699,13 +616,6 @@ export function Seerr({ username }: { username: string }) {
             ) : !hasContent && !more ? (
               <StateMessage
                 title={feed === 'requests' ? 'No requests yet' : 'No titles found'}
-                action={
-                  query ? (
-                    <button className="pill secondary" onClick={search}>
-                      Search again
-                    </button>
-                  ) : undefined
-                }
                 body={
                   feed === 'requests'
                     ? 'New requests and their approval status will appear here.'
@@ -1351,5 +1261,74 @@ export function SeerrConfirm({
         </div>
       </section>
     </div>
+  );
+}
+
+export function UnifiedSeerrResults({
+  query,
+  onOpen,
+  onConnect,
+}: {
+  query: string;
+  onOpen: (title: Title, connection: Connection) => void;
+  onConnect: () => void;
+}) {
+  const [connection, setConnection] = useState<Connection | null>();
+  const [connectionError, setConnectionError] = useState(false);
+  const [result, setResult] = useState<{ query: string; titles: Title[] }>();
+  const [errorQuery, setErrorQuery] = useState('');
+  const [retry, setRetry] = useState(0);
+
+  useEffect(() => {
+    if (connection !== undefined) return;
+    let current = true;
+    setConnectionError(false);
+    void call<Connection | null>('seerr_connection')
+      .then((value) => { if (current) setConnection(value); })
+      .catch(() => { if (current) setConnectionError(true); });
+    return () => { current = false; };
+  }, [connection, retry]);
+
+  useEffect(() => {
+    if (!connection) return;
+    let current = true;
+    setErrorQuery('');
+    const timer = window.setTimeout(() => {
+      void call<TitlePage>('seerr_browse', { feed: 'trending', query, page: 1, filters: {} })
+        .then((page) => { if (current) setResult({ query, titles: page.results }); })
+        .catch(() => { if (current) setErrorQuery(query); });
+    }, 220);
+    return () => { current = false; clearTimeout(timer); };
+  }, [connection, query, retry]);
+
+  const titles = result?.query === query ? result.titles : undefined;
+  return (
+    <section className="search-source" aria-labelledby="search-seerr-heading">
+      <div className="search-source-header">
+        <h2 id="search-seerr-heading"><Compass aria-hidden="true" /> Seerr results</h2>
+      </div>
+      {connectionError || errorQuery === query ? (
+        <SearchStatus kind="error" label="Couldn’t search Seerr"
+          action={<button className="explore-see-all" onClick={() => setRetry((n) => n + 1)}>Retry</button>} />
+      ) : connection === null ? (
+        <SearchStatus kind="connection" label="Seerr isn’t connected"
+          action={<button className="explore-see-all" onClick={onConnect}>Connect Seerr <ArrowRight /></button>} />
+      ) : !titles ? (
+        <SearchStatus kind="loading" label="Searching Seerr…" />
+      ) : !titles.length ? (
+        <SearchStatus kind="empty" label="No matches on Seerr" />
+      ) : connection && (
+        <div className="tiles">
+          {titles.map((title) => (
+            <button key={focusId(title)} className="tile" data-focus-id={'search-' + focusId(title)}
+              onClick={() => onOpen(title, connection)}>
+              <div className="tile-image"><Artwork src={art(title.posterPath)} /></div>
+              <span className="tile-title">{nameOf(title)}</span>
+              <span className="tile-meta">{titleMeta(title)}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </section>
   );
 }

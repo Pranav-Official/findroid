@@ -159,4 +159,19 @@
     </plurals>
     <string name="seerr_request_missing_seasons">Request missing seasons</string>
     <string name="seerr_request_single_season">Request %1$s</string>
+    <string name="unified_search_back">Close search</string>
+    <string name="unified_search_idle">Find your next watch</string>
+    <string name="unified_search_intro">Search your Jellyfin library and Seerr together.</string>
+    <string name="unified_library">Your library</string>
+    <string name="unified_show_fewer">Show fewer</string>
+    <string name="unified_see_all">See all %1$d</string>
+    <string name="unified_searching_library">Searching your library…</string>
+    <string name="unified_no_library">No matches in your library</string>
+    <string name="unified_discover">Seerr results</string>
+    <string name="unified_searching_seerr">Searching Seerr…</string>
+    <string name="unified_connect_seerr">Connect Seerr in Discover to see more titles.</string>
+    <string name="unified_seerr_retry">Couldn’t search Seerr</string>
+    <string name="unified_no_seerr">No matches on Seerr</string>
+    <string name="unified_library_retry">Couldn’t search your library</string>
+    <string name="unified_retry">Retry</string>
 </resources>
