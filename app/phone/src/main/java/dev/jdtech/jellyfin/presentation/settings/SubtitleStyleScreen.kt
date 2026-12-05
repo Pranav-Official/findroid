@@ -265,10 +265,10 @@ private fun SubtitlePreview(style: SubtitleStyle?, modifier: Modifier = Modifier
                 .clip(MaterialTheme.shapes.large)
                 .background(
                     Brush.horizontalGradient(
-                        0f to Color(0xFF211437),
-                        0.43f to Color(0xFF3D2457),
-                        0.58f to Color(0xFFAD7E91),
-                        1f to Color(0xFFF5DDBB),
+                        0f to MaterialTheme.colorScheme.surfaceContainerLowest,
+                        0.43f to MaterialTheme.colorScheme.surfaceContainerHigh,
+                        0.58f to MaterialTheme.colorScheme.secondaryContainer,
+                        1f to MaterialTheme.colorScheme.onSecondaryContainer,
                     ),
                 ),
         ) {

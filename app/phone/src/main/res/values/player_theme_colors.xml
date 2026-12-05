@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Per-theme dark-scheme colours for the video player (Theme.Findroid.StudioPlayer.*).
+     Values copied exactly from AppColorTheme.<id>.darkColors in presentation/theme/Color.kt.
+     The legacy studio_player_* colours are kept in studio_player.xml for compatibility. -->
+<resources>
+    <!-- Findroid (studio plum & lime) -->
+    <color name="player_findroid_primary">#D8F965</color>
+    <color name="player_findroid_on_primary">#151022</color>
+    <color name="player_findroid_surface">#151022</color>
+    <color name="player_findroid_surface_container">#211930</color>
+    <color name="player_findroid_surface_container_high">#2B203A</color>
+    <color name="player_findroid_on_surface">#FFF8EA</color>
+    <color name="player_findroid_on_surface_variant">#CEC3DB</color>
+    <color name="player_findroid_secondary">#FF9787</color>
+
+    <!-- Netflix (obsidian & scarlet) -->
+    <color name="player_netflix_primary">#E50914</color>
+    <color name="player_netflix_on_primary">#FFFFFF</color>
+    <color name="player_netflix_surface">#0D0D0F</color>
+    <color name="player_netflix_surface_container">#19191D</color>
+    <color name="player_netflix_surface_container_high">#222228</color>
+    <color name="player_netflix_on_surface">#F7F7F9</color>
+    <color name="player_netflix_on_surface_variant">#B3B3BC</color>
+    <color name="player_netflix_secondary">#FF6B6B</color>
+
+    <!-- Hulu (deep slate & green) -->
+    <color name="player_hulu_primary">#1CE783</color>
+    <color name="player_hulu_on_primary">#06130D</color>
+    <color name="player_hulu_surface">#0B1214</color>
+    <color name="player_hulu_surface_container">#132024</color>
+    <color name="player_hulu_surface_container_high">#1B2C31</color>
+    <color name="player_hulu_on_surface">#F1FBF6</color>
+    <color name="player_hulu_on_surface_variant">#9DB5B8</color>
+    <color name="player_hulu_secondary">#5CE1E6</color>
+
+    <!-- Crunchyroll (warm ink & tangerine) -->
+    <color name="player_crunchyroll_primary">#F47521</color>
+    <color name="player_crunchyroll_on_primary">#160B03</color>
+    <color name="player_crunchyroll_surface">#121014</color>
+    <color name="player_crunchyroll_surface_container">#1F1B22</color>
+    <color name="player_crunchyroll_surface_container_high">#29232D</color>
+    <color name="player_crunchyroll_on_surface">#FFF7F0</color>
+    <color name="player_crunchyroll_on_surface_variant">#C2B7C6</color>
+    <color name="player_crunchyroll_secondary">#FFB26B</color>
+
+    <!-- Prime Cinema (midnight navy & cyan) -->
+    <color name="player_prime_primary">#00A8E1</color>
+    <color name="player_prime_on_primary">#03131C</color>
+    <color name="player_prime_surface">#0B131E</color>
+    <color name="player_prime_surface_container">#122031</color>
+    <color name="player_prime_surface_container_high">#1A2D44</color>
+    <color name="player_prime_on_surface">#F2F8FC</color>
+    <color name="player_prime_on_surface_variant">#9BB2C8</color>
+    <color name="player_prime_secondary">#5CC8FF</color>
+
+    <!-- Disney+ Starlight (sapphire & starlight) -->
+    <color name="player_disney_primary">#3898FF</color>
+    <color name="player_disney_on_primary">#051124</color>
+    <color name="player_disney_surface">#0B1024</color>
+    <color name="player_disney_surface_container">#141D3D</color>
+    <color name="player_disney_surface_container_high">#1D2954</color>
+    <color name="player_disney_on_surface">#F2F6FF</color>
+    <color name="player_disney_on_surface_variant">#A0B0D6</color>
+    <color name="player_disney_secondary">#7CB7FF</color>
+
+    <!-- Max Velvet (indigo & ultraviolet) -->
+    <color name="player_max_primary">#9D6BFF</color>
+    <color name="player_max_on_primary">#0E071F</color>
+    <color name="player_max_surface">#0D0B1E</color>
+    <color name="player_max_surface_container">#181436</color>
+    <color name="player_max_surface_container_high">#221D4A</color>
+    <color name="player_max_on_surface">#F6F3FF</color>
+    <color name="player_max_on_surface_variant">#B4AED6</color>
+    <color name="player_max_secondary">#C59CFF</color>
+
+    <!-- Apple TV+ Noir (OLED graphite & silver) -->
+    <color name="player_appletv_primary">#F5F5F7</color>
+    <color name="player_appletv_on_primary">#0A0A0C</color>
+    <color name="player_appletv_surface">#0A0A0C</color>
+    <color name="player_appletv_surface_container">#161619</color>
+    <color name="player_appletv_surface_container_high">#1F1F24</color>
+    <color name="player_appletv_on_surface">#F5F5F7</color>
+    <color name="player_appletv_on_surface_variant">#A8A8B2</color>
+    <color name="player_appletv_secondary">#C4C4CC</color>
+
+    <!-- MUBI Editorial (warm espresso & gold) -->
+    <color name="player_mubi_primary">#F5C451</color>
+    <color name="player_mubi_on_primary">#1A1407</color>
+    <color name="player_mubi_surface">#15120E</color>
+    <color name="player_mubi_surface_container">#231D16</color>
+    <color name="player_mubi_surface_container_high">#2E261D</color>
+    <color name="player_mubi_on_surface">#FCF7ED</color>
+    <color name="player_mubi_on_surface_variant">#C4B6A4</color>
+    <color name="player_mubi_secondary">#E8A87C</color>
+
+    <!-- Sakura Neon (rose obsidian & pink) -->
+    <color name="player_sakura_primary">#FF5EA8</color>
+    <color name="player_sakura_on_primary">#1A0610</color>
+    <color name="player_sakura_surface">#160E18</color>
+    <color name="player_sakura_surface_container">#241628</color>
+    <color name="player_sakura_surface_container_high">#301E36</color>
+    <color name="player_sakura_on_surface">#FFF4FA</color>
+    <color name="player_sakura_on_surface_variant">#CBB0C9</color>
+    <color name="player_sakura_secondary">#FF9BD0</color>
+</resources>

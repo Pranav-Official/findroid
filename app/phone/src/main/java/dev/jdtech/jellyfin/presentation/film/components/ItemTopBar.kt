@@ -26,8 +26,6 @@ import androidx.compose.ui.unit.dp
 import dev.jdtech.jellyfin.R
 import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
-import dev.jdtech.jellyfin.presentation.theme.ProjectorInk
-import dev.jdtech.jellyfin.presentation.theme.ProjectorIvory
 import dev.jdtech.jellyfin.presentation.theme.spacings
 import dev.jdtech.jellyfin.presentation.utils.rememberSafePadding
 
@@ -79,8 +77,8 @@ private fun TopBarCircleButton(
     Surface(
         onClick = onClick,
         shape = CircleShape,
-        color = ProjectorInk.copy(alpha = 0.72f),
-        contentColor = ProjectorIvory,
+        color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f),
+        contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
         modifier = Modifier.size(48.dp),
     ) {
@@ -105,8 +103,8 @@ internal fun ItemTopBarPill(
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(24.dp),
-        color = ProjectorInk.copy(alpha = 0.72f),
-        contentColor = ProjectorIvory,
+        color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f),
+        contentColor = MaterialTheme.colorScheme.onSurface,
         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
         modifier = modifier.heightIn(min = 48.dp),
     ) {

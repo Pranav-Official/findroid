@@ -212,7 +212,7 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:letterSpacing="0.08"
-                android:textColor="@color/studio_player_lime"
+                android:textColor="?attr/colorPrimary"
                 android:textSize="11sp"
                 android:textStyle="bold"
                 tools:text="UP NEXT · 14s" />
@@ -225,7 +225,7 @@
                 android:contentDescription="Dismiss Up Next"
                 android:padding="6dp"
                 android:src="@drawable/ic_x"
-                app:tint="@color/studio_player_ivory" />
+                app:tint="?attr/colorOnSurface" />
         </LinearLayout>
 
         <LinearLayout
@@ -240,7 +240,7 @@
                 android:layout_width="104dp"
                 android:layout_height="58dp"
                 android:layout_marginEnd="12dp"
-                android:background="#2B203A"
+                android:background="?attr/colorSurfaceContainerHigh"
                 android:contentDescription="Next episode thumbnail"
                 android:scaleType="centerCrop" />
 
@@ -257,7 +257,7 @@
                     android:ellipsize="end"
                     android:fontFamily="@font/bricolage_grotesque_bold"
                     android:maxLines="2"
-                    android:textColor="@color/studio_player_ivory"
+                    android:textColor="?attr/colorOnSurface"
                     android:textSize="15sp"
                     tools:text="The Next Episode" />
 
@@ -268,7 +268,7 @@
                     android:layout_marginTop="2dp"
                     android:ellipsize="end"
                     android:maxLines="1"
-                    android:textColor="#CEC3DB"
+                    android:textColor="?attr/colorOnSurfaceVariant"
                     android:textSize="12sp"
                     tools:text="S1 · E4" />
             </LinearLayout>
@@ -279,10 +279,10 @@
             android:layout_width="match_parent"
             android:layout_height="44dp"
             android:layout_marginTop="12dp"
-            android:backgroundTint="@color/studio_player_lime"
+            android:backgroundTint="?attr/colorPrimary"
             android:text="Play next"
             android:textAllCaps="false"
-            android:textColor="@color/studio_player_ink"
+            android:textColor="?attr/colorOnPrimary" />
             android:textStyle="bold" />
     </LinearLayout>
 </FrameLayout>

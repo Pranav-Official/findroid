@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Per-theme variants of the video player theme.
+     Theme.Findroid.StudioPlayer (in studio_player.xml) is the base and carries
+     the Findroid defaults. PlayerActivity picks one of these via setTheme(). -->
+<resources>
+    <style name="Theme.Findroid.StudioPlayer.Netflix" parent="Theme.Findroid.StudioPlayer">
+        <item name="colorPrimary">@color/player_netflix_primary</item>
+        <item name="colorOnPrimary">@color/player_netflix_on_primary</item>
+        <item name="colorSecondary">@color/player_netflix_secondary</item>
+        <item name="colorSurface">@color/player_netflix_surface</item>
+        <item name="colorSurfaceContainer">@color/player_netflix_surface_container</item>
+        <item name="colorSurfaceContainerHigh">@color/player_netflix_surface_container_high</item>
+        <item name="colorOnSurface">@color/player_netflix_on_surface</item>
+        <item name="colorOnSurfaceVariant">@color/player_netflix_on_surface_variant</item>
+    </style>
+
+    <style name="Theme.Findroid.StudioPlayer.Hulu" parent="Theme.Findroid.StudioPlayer">
+        <item name="colorPrimary">@color/player_hulu_primary</item>
+        <item name="colorOnPrimary">@color/player_hulu_on_primary</item>
+        <item name="colorSecondary">@color/player_hulu_secondary</item>
+        <item name="colorSurface">@color/player_hulu_surface</item>
+        <item name="colorSurfaceContainer">@color/player_hulu_surface_container</item>
+        <item name="colorSurfaceContainerHigh">@color/player_hulu_surface_container_high</item>
+        <item name="colorOnSurface">@color/player_hulu_on_surface</item>
+        <item name="colorOnSurfaceVariant">@color/player_hulu_on_surface_variant</item>
+    </style>
+
+    <style name="Theme.Findroid.StudioPlayer.Crunchyroll" parent="Theme.Findroid.StudioPlayer">
+        <item name="colorPrimary">@color/player_crunchyroll_primary</item>
+        <item name="colorOnPrimary">@color/player_crunchyroll_on_primary</item>
+        <item name="colorSecondary">@color/player_crunchyroll_secondary</item>
+        <item name="colorSurface">@color/player_crunchyroll_surface</item>
+        <item name="colorSurfaceContainer">@color/player_crunchyroll_surface_container</item>
+        <item name="colorSurfaceContainerHigh">@color/player_crunchyroll_surface_container_high</item>
+        <item name="colorOnSurface">@color/player_crunchyroll_on_surface</item>
+        <item name="colorOnSurfaceVariant">@color/player_crunchyroll_on_surface_variant</item>
+    </style>
+
+    <style name="Theme.Findroid.StudioPlayer.Prime" parent="Theme.Findroid.StudioPlayer">
+        <item name="colorPrimary">@color/player_prime_primary</item>
+        <item name="colorOnPrimary">@color/player_prime_on_primary</item>
+        <item name="colorSecondary">@color/player_prime_secondary</item>
+        <item name="colorSurface">@color/player_prime_surface</item>
+        <item name="colorSurfaceContainer">@color/player_prime_surface_container</item>
+        <item name="colorSurfaceContainerHigh">@color/player_prime_surface_container_high</item>
+        <item name="colorOnSurface">@color/player_prime_on_surface</item>
+        <item name="colorOnSurfaceVariant">@color/player_prime_on_surface_variant</item>
+    </style>
+
+    <style name="Theme.Findroid.StudioPlayer.Disney" parent="Theme.Findroid.StudioPlayer">
+        <item name="colorPrimary">@color/player_disney_primary</item>
+        <item name="colorOnPrimary">@color/player_disney_on_primary</item>
+        <item name="colorSecondary">@color/player_disney_secondary</item>
+        <item name="colorSurface">@color/player_disney_surface</item>
+        <item name="colorSurfaceContainer">@color/player_disney_surface_container</item>
+        <item name="colorSurfaceContainerHigh">@color/player_disney_surface_container_high</item>
+        <item name="colorOnSurface">@color/player_disney_on_surface</item>
+        <item name="colorOnSurfaceVariant">@color/player_disney_on_surface_variant</item>
+    </style>
+
+    <style name="Theme.Findroid.StudioPlayer.Max" parent="Theme.Findroid.StudioPlayer">
+        <item name="colorPrimary">@color/player_max_primary</item>
+        <item name="colorOnPrimary">@color/player_max_on_primary</item>
+        <item name="colorSecondary">@color/player_max_secondary</item>
+        <item name="colorSurface">@color/player_max_surface</item>
+        <item name="colorSurfaceContainer">@color/player_max_surface_container</item>
+        <item name="colorSurfaceContainerHigh">@color/player_max_surface_container_high</item>
+        <item name="colorOnSurface">@color/player_max_on_surface</item>
+        <item name="colorOnSurfaceVariant">@color/player_max_on_surface_variant</item>
+    </style>
+
+    <style name="Theme.Findroid.StudioPlayer.AppleTv" parent="Theme.Findroid.StudioPlayer">
+        <item name="colorPrimary">@color/player_appletv_primary</item>
+        <item name="colorOnPrimary">@color/player_appletv_on_primary</item>
+        <item name="colorSecondary">@color/player_appletv_secondary</item>
+        <item name="colorSurface">@color/player_appletv_surface</item>
+        <item name="colorSurfaceContainer">@color/player_appletv_surface_container</item>
+        <item name="colorSurfaceContainerHigh">@color/player_appletv_surface_container_high</item>
+        <item name="colorOnSurface">@color/player_appletv_on_surface</item>
+        <item name="colorOnSurfaceVariant">@color/player_appletv_on_surface_variant</item>
+    </style>
+
+    <style name="Theme.Findroid.StudioPlayer.Mubi" parent="Theme.Findroid.StudioPlayer">
+        <item name="colorPrimary">@color/player_mubi_primary</item>
+        <item name="colorOnPrimary">@color/player_mubi_on_primary</item>
+        <item name="colorSecondary">@color/player_mubi_secondary</item>
+        <item name="colorSurface">@color/player_mubi_surface</item>
+        <item name="colorSurfaceContainer">@color/player_mubi_surface_container</item>
+        <item name="colorSurfaceContainerHigh">@color/player_mubi_surface_container_high</item>
+        <item name="colorOnSurface">@color/player_mubi_on_surface</item>
+        <item name="colorOnSurfaceVariant">@color/player_mubi_on_surface_variant</item>
+    </style>
+
+    <style name="Theme.Findroid.StudioPlayer.Sakura" parent="Theme.Findroid.StudioPlayer">
+        <item name="colorPrimary">@color/player_sakura_primary</item>
+        <item name="colorOnPrimary">@color/player_sakura_on_primary</item>
+        <item name="colorSecondary">@color/player_sakura_secondary</item>
+        <item name="colorSurface">@color/player_sakura_surface</item>
+        <item name="colorSurfaceContainer">@color/player_sakura_surface_container</item>
+        <item name="colorSurfaceContainerHigh">@color/player_sakura_surface_container_high</item>
+        <item name="colorOnSurface">@color/player_sakura_on_surface</item>
+        <item name="colorOnSurfaceVariant">@color/player_sakura_on_surface_variant</item>
+    </style>
+</resources>

@@ -190,7 +190,7 @@ fun QrPairSheet(
                             Modifier.fillMaxWidth()
                                 .aspectRatio(1f)
                                 .clip(RoundedCornerShape(20.dp))
-                                .background(Color(0xFF0E0A17)),
+                                .background(MaterialTheme.colorScheme.surfaceContainerLowest),
                     ) {
                         QrCameraPreview(
                             onCodeScanned = { code ->
@@ -204,14 +204,14 @@ fun QrPairSheet(
                         )
                         Surface(
                             shape = RoundedCornerShape(999.dp),
-                            color = Color(0xCC151022),
+                            color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.8f),
                             modifier =
                                 Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp),
                         ) {
                             Text(
                                 text = "Findroid Desktop → Settings → Show pairing QR",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xFFFFF8EA),
+                                color = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                             )
                         }

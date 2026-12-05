@@ -61,9 +61,6 @@ import dev.jdtech.jellyfin.models.FindroidItem
 import dev.jdtech.jellyfin.models.FindroidSeason
 import dev.jdtech.jellyfin.presentation.film.components.Direction
 import dev.jdtech.jellyfin.presentation.film.components.ItemCard
-import dev.jdtech.jellyfin.presentation.theme.ProjectorInk
-import dev.jdtech.jellyfin.presentation.theme.ProjectorIvory
-import dev.jdtech.jellyfin.presentation.theme.ProjectorLime
 import dev.jdtech.jellyfin.presentation.theme.spacings
 import dev.jdtech.jellyfin.presentation.theme.synopsisTextStyle
 import java.io.IOException
@@ -163,15 +160,19 @@ internal fun LibraryCombinedSeasonsSection(
                         if (hasMissing) {
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
-                                color = Color(0xFF232D19),
-                                border = BorderStroke(1.dp, ProjectorLime.copy(alpha = 0.45f)),
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                border =
+                                    BorderStroke(
+                                        1.dp,
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
+                                    ),
                                 modifier =
                                     Modifier.align(Alignment.TopStart)
                                         .padding(MaterialTheme.spacings.small),
                             ) {
                                 Text(
                                     text = stringResource(R.string.seerr_in_library),
-                                    color = ProjectorLime,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
                                     style = MaterialTheme.typography.labelSmall,
                                     modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
                                 )
@@ -214,7 +215,7 @@ internal fun LibraryCombinedSeasonsSection(
                             border =
                                 BorderStroke(
                                     1.dp,
-                                    if (canRequest) ProjectorLime.copy(alpha = 0.55f)
+                                    if (canRequest) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
                                     else MaterialTheme.colorScheme.outlineVariant,
                                 ),
                         ) {
@@ -227,18 +228,20 @@ internal fun LibraryCombinedSeasonsSection(
                                 Surface(
                                     shape = RoundedCornerShape(8.dp),
                                     color =
-                                        if (canRequest) ProjectorLime
-                                        else Color(0xFF22172F),
+                                        if (canRequest) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.secondaryContainer,
                                     border =
                                         if (canRequest) null
-                                        else BorderStroke(1.dp, Color(0x55D8B9FF)),
+                                        else BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                                     modifier =
                                         Modifier.align(Alignment.BottomStart)
                                             .padding(MaterialTheme.spacings.small),
                                 ) {
                                     Text(
                                         text = statusText,
-                                        color = if (canRequest) ProjectorInk else Color(0xFFF3DBFF),
+                                        color =
+                                            if (canRequest) MaterialTheme.colorScheme.onPrimary
+                                            else MaterialTheme.colorScheme.onSecondaryContainer,
                                         style = MaterialTheme.typography.labelSmall,
                                         modifier =
                                             Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
@@ -295,7 +298,7 @@ internal fun LibraryCombinedSeasonsSection(
                     Icon(
                         painter = painterResource(R.drawable.ic_studio_compass),
                         contentDescription = null,
-                        tint = ProjectorLime,
+                        tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(20.dp),
                     )
                     Text(
@@ -444,7 +447,7 @@ internal fun LibrarySeerrMetadataSection(
             Icon(
                 painter = painterResource(R.drawable.ic_studio_compass),
                 contentDescription = null,
-                tint = ProjectorLime,
+                tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(20.dp),
             )
             Text(
@@ -455,11 +458,15 @@ internal fun LibrarySeerrMetadataSection(
             title?.status?.mediaLabel()?.let { labelId ->
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = if (title.status == 5) Color(0xFF232D19) else Color(0xFF22172F),
+                    color =
+                        if (title.status == 5) MaterialTheme.colorScheme.primaryContainer
+                        else MaterialTheme.colorScheme.secondaryContainer,
                 ) {
                     Text(
                         text = stringResource(labelId),
-                        color = if (title.status == 5) ProjectorLime else Color(0xFFF3DBFF),
+                        color =
+                            if (title.status == 5) MaterialTheme.colorScheme.onPrimaryContainer
+                            else MaterialTheme.colorScheme.onSecondaryContainer,
                         style = MaterialTheme.typography.labelMedium,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                     )
@@ -516,7 +523,7 @@ internal fun LibrarySeerrPreviewOverlay(
                         .background(
                             Brush.verticalGradient(
                                 listOf(
-                                    ProjectorInk.copy(alpha = 0.25f),
+                                    Color.Black.copy(alpha = 0.25f),
                                     Color.Transparent,
                                     surface,
                                 ),
@@ -527,7 +534,7 @@ internal fun LibrarySeerrPreviewOverlay(
                     onClick = viewModel::closePreview,
                     modifier = Modifier.align(Alignment.TopStart).padding(16.dp).heightIn(min = 48.dp),
                     shape = RoundedCornerShape(24.dp),
-                    color = ProjectorInk.copy(alpha = 0.76f),
+                    color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.76f),
                     border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
                 ) {
                     Row(
@@ -538,11 +545,11 @@ internal fun LibrarySeerrPreviewOverlay(
                         Icon(
                             painterResource(CoreR.drawable.ic_arrow_left),
                             contentDescription = null,
-                            tint = ProjectorIvory,
+                            tint = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
                             stringResource(R.string.seerr_back),
-                            color = ProjectorIvory,
+                            color = MaterialTheme.colorScheme.onSurface,
                             style = MaterialTheme.typography.labelLarge,
                         )
                     }

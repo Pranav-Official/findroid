@@ -80,16 +80,9 @@ import coil3.request.crossfade
 import coil3.request.ImageRequest
 import dev.jdtech.jellyfin.R
 import dev.jdtech.jellyfin.core.R as CoreR
-import dev.jdtech.jellyfin.presentation.theme.ProjectorCoral
-import dev.jdtech.jellyfin.presentation.theme.ProjectorInk
-import dev.jdtech.jellyfin.presentation.theme.ProjectorIvory
-import dev.jdtech.jellyfin.presentation.theme.ProjectorLime
 import dev.jdtech.jellyfin.presentation.theme.synopsisTextStyle
 import java.io.IOException
 import kotlinx.coroutines.flow.first
-
-private val SeerrArtPlaceholder =
-    Brush.linearGradient(listOf(Color(0xFF342544), Color(0xFF1E233A)))
 
 @Composable
 internal fun SeerrScreen(
@@ -294,14 +287,14 @@ internal fun SeerrScreen(
                                         Surface(
                                             shape = RoundedCornerShape(8.dp),
                                             color =
-                                                if (approved) Color(0xFF232D19)
-                                                else Color(0xFF22172F),
+                                                if (approved) MaterialTheme.colorScheme.primaryContainer
+                                                else MaterialTheme.colorScheme.secondaryContainer,
                                         ) {
                                             Text(
                                                 stringResource(request.status.requestLabel()),
                                                 color =
-                                                    if (approved) ProjectorLime
-                                                    else Color(0xFFF3DBFF),
+                                                    if (approved) MaterialTheme.colorScheme.onPrimaryContainer
+                                                    else MaterialTheme.colorScheme.onSecondaryContainer,
                                                 style = MaterialTheme.typography.labelSmall,
                                                 modifier =
                                                     Modifier.padding(
@@ -348,18 +341,23 @@ internal fun SeerrScreen(
                                             shape = RoundedCornerShape(8.dp),
                                             color =
                                                 when {
-                                                    isGood -> Color(0xFF232D19)
-                                                    isBlocked -> Color(0xFF3A1E24)
-                                                    else -> Color(0xFF22172F)
+                                                    isGood -> MaterialTheme.colorScheme.primaryContainer
+                                                    isBlocked -> MaterialTheme.colorScheme.errorContainer
+                                                    else -> MaterialTheme.colorScheme.secondaryContainer
                                                 },
                                             border =
                                                 BorderStroke(
                                                     1.dp,
                                                     when {
-                                                        isGood -> ProjectorLime.copy(alpha = 0.45f)
+                                                        isGood ->
+                                                            MaterialTheme.colorScheme.primary.copy(
+                                                                alpha = 0.45f,
+                                                            )
                                                         isBlocked ->
-                                                            ProjectorCoral.copy(alpha = 0.45f)
-                                                        else -> Color(0x55D8B9FF)
+                                                            MaterialTheme.colorScheme.error.copy(
+                                                                alpha = 0.45f,
+                                                            )
+                                                        else -> MaterialTheme.colorScheme.outline
                                                     },
                                                 ),
                                         ) {
@@ -367,9 +365,12 @@ internal fun SeerrScreen(
                                                 stringResource(label),
                                                 color =
                                                     when {
-                                                        isGood -> ProjectorLime
-                                                        isBlocked -> ProjectorCoral
-                                                        else -> Color(0xFFF3DBFF)
+                                                        isGood ->
+                                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                                        isBlocked ->
+                                                            MaterialTheme.colorScheme.onErrorContainer
+                                                        else ->
+                                                            MaterialTheme.colorScheme.onSecondaryContainer
                                                     },
                                                 style = MaterialTheme.typography.labelSmall,
                                                 modifier =
@@ -646,7 +647,7 @@ internal fun SeerrDetails(
     val detailScrim =
         remember(surface) {
             Brush.verticalGradient(
-                listOf(ProjectorInk.copy(alpha = 0.25f), Color.Transparent, surface),
+                listOf(Color.Black.copy(alpha = 0.25f), Color.Transparent, surface),
             )
         }
     Column(Modifier.fillMaxSize().verticalScroll(detailScroll)) {
@@ -663,7 +664,7 @@ internal fun SeerrDetails(
                 onClick = viewModel::closeTitle,
                 modifier = Modifier.align(Alignment.TopStart).padding(16.dp).heightIn(min = 48.dp),
                 shape = RoundedCornerShape(24.dp),
-                color = ProjectorInk.copy(alpha = 0.76f),
+                color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.76f),
                 border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
             ) {
                 Row(
@@ -674,11 +675,11 @@ internal fun SeerrDetails(
                     Icon(
                         painterResource(CoreR.drawable.ic_arrow_left),
                         contentDescription = null,
-                        tint = ProjectorIvory,
+                        tint = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
                         stringResource(R.string.seerr_back),
-                        color = ProjectorIvory,
+                        color = MaterialTheme.colorScheme.onSurface,
                         style = MaterialTheme.typography.labelLarge,
                     )
                 }
@@ -907,12 +908,19 @@ internal fun SeerrArt(
         remember(context, data) {
             ImageRequest.Builder(context).data(data).crossfade(false).build()
         }
-    Box(modifier.background(SeerrArtPlaceholder)) {
+    val placeholder =
+        Brush.linearGradient(
+            listOf(
+                MaterialTheme.colorScheme.surfaceContainerHigh,
+                MaterialTheme.colorScheme.surfaceContainer,
+            ),
+        )
+    Box(modifier.background(placeholder)) {
         Icon(
             painterResource(R.drawable.ic_studio_compass),
             null,
             Modifier.align(Alignment.Center).size(35.dp),
-            tint = ProjectorLime.copy(alpha = 0.44f),
+            tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.44f),
         )
         AsyncImage(
             request,

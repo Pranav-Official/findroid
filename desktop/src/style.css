@@ -145,7 +145,7 @@ body,
   color: var(--on-accent);
 }
 * {
-  scrollbar-color: #51435e transparent;
+  scrollbar-color: var(--line) transparent;
   scrollbar-width: thin;
 }
 button,
@@ -239,7 +239,7 @@ p {
 .shell.has-cinema-hero .navigation {
   position: absolute;
   inset: 0 0 auto 0;
-  background: linear-gradient(180deg, #100c19d6 0%, #100c1978 58%, transparent 100%) no-repeat;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--deep) 84%, transparent) 0%, color-mix(in srgb, var(--deep) 47%, transparent) 58%, transparent 100%) no-repeat;
   background-clip: padding-box;
   border-bottom-color: transparent;
 }
@@ -320,7 +320,7 @@ p {
 .profile-button:not(:disabled):hover,
 .profile-button[aria-current] {
   border-color: color-mix(in srgb, var(--lime) 46%, transparent);
-  background: #2b223b;
+  background: var(--raised);
 }
 .nav-utils .icon-button:not(:disabled):hover {
   background: #ffffff12;
@@ -328,7 +328,7 @@ p {
 .avatar {
   display: grid;
   place-items: center;
-  background: #4a2d48;
+  background: var(--raised);
   width: 1.85rem;
   height: 1.85rem;
   border-radius: 50%;
@@ -505,7 +505,7 @@ p {
   background:
     linear-gradient(
       180deg,
-      #100c1982 0%,
+      color-mix(in srgb, var(--deep) 51%, transparent) 0%,
       transparent 26%,
       color-mix(in srgb, var(--ink) 19%, transparent) 50%,
       color-mix(in srgb, var(--ink) 91%, transparent) 82%,
@@ -587,7 +587,7 @@ p {
 }
 .synopsis {
   width: min(100%, 48ch);
-  color: #e6ddf0;
+  color: var(--ivory);
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
@@ -778,8 +778,8 @@ html[data-remote-nav='1'] .tile:focus {
   height: 100%;
   display: grid;
   place-items: center;
-  color: #776387;
-  background: linear-gradient(155deg, #2b203a, #1c1528);
+  color: var(--dim);
+  background: linear-gradient(155deg, var(--raised), var(--deep));
 }
 .art img {
   position: absolute;
@@ -849,7 +849,7 @@ html[data-remote-nav='1'] .tile:focus {
   backdrop-filter: blur(10px);
 }
 .hero-back .quiet:not(:disabled):hover {
-  background: #241b35e6;
+  background: color-mix(in srgb, var(--raised) 90%, transparent);
   border-color: color-mix(in srgb, var(--lime) 46%, transparent);
 }
 .detail-hero {
@@ -942,7 +942,7 @@ select {
   min-width: 0;
 }
 input::placeholder {
-  color: #ad9fb8;
+  color: var(--dim);
 }
 select {
   cursor: pointer;
@@ -1222,7 +1222,7 @@ select {
   padding: 1rem 1rem 1.6rem;
   aspect-ratio: 16/9;
   border-radius: 12px;
-  background: linear-gradient(115deg, #211437 5%, #4a2e63 41%, #aa798a 59%, #f5ddbb 100%);
+  background: linear-gradient(115deg, var(--deep) 5%, var(--raised) 41%, var(--dim) 59%, var(--ivory) 100%);
   font-size: 1.22rem;
   text-align: center;
 }
@@ -1266,8 +1266,8 @@ select {
   max-width: min(88vw, 52ch);
   padding: 0.72rem 1.1rem;
   color: var(--ivory);
-  background: #352743;
-  border: 1px solid #645573;
+  background: var(--raised);
+  border: 1px solid var(--line);
   border-radius: 0.65rem;
   box-shadow: 0 0.4rem 1.2rem #0005;
 }
@@ -1347,7 +1347,7 @@ select {
 .player {
   position: fixed;
   z-index: 6;
-  background: #030204;
+  background: #000;
   inset: 0;
   overflow: hidden;
   outline: none;
@@ -1371,7 +1371,7 @@ select {
   align-items: center;
   padding-top: 1.3rem;
   padding-bottom: 2.6rem;
-  background: linear-gradient(#08050eea, transparent);
+  background: linear-gradient(color-mix(in srgb, var(--deep) 92%, transparent), transparent);
 }
 .player-heading {
   flex: 1;
@@ -1412,7 +1412,7 @@ select {
 }
 .player-bottom {
   bottom: 0;
-  background: linear-gradient(transparent, #08050ef5 40%);
+  background: linear-gradient(transparent, color-mix(in srgb, var(--deep) 96%, transparent) 40%);
   padding-top: 2rem;
   padding-bottom: 1.25rem;
 }
@@ -1464,7 +1464,7 @@ select {
   inset: 0;
   display: grid;
   justify-content: end;
-  background: #08050e83;
+  background: color-mix(in srgb, var(--deep) 51%, transparent);
 }
 .option-panel {
   display: flex;
@@ -1615,7 +1615,7 @@ select {
   width: 0.45rem;
   height: 0.45rem;
   border-radius: 50%;
-  background: #5be3a0;
+  background: var(--lime);
   flex: none;
 }
 .seerr-mag-toolbar {
@@ -1926,8 +1926,8 @@ select {
 }
 .seerr-status.is-good {
   background: color-mix(in srgb, var(--ink) 86%, transparent);
-  border-color: rgba(91, 227, 160, 0.48);
-  color: #5be3a0;
+  border-color: color-mix(in srgb, var(--lime) 48%, transparent);
+  color: var(--lime);
 }
 .seerr-poster .seerr-status {
   position: absolute;
@@ -1968,7 +1968,7 @@ select {
 }
 .seerr-request-row:not(:disabled):hover {
   border-color: color-mix(in srgb, var(--lime) 40%, transparent);
-  background: #2a2039;
+  background: var(--raised);
 }
 .seerr-request-row .art {
   width: 2.1rem;
@@ -1995,7 +1995,7 @@ select {
   width: min(27rem, 100%);
   border: 1px solid var(--line);
   border-radius: 1.2rem;
-  background: linear-gradient(135deg, #2d2140, var(--raised) 52%);
+  background: linear-gradient(135deg, var(--deep), var(--raised) 52%);
   padding: 1.5rem;
 }
 .seerr-setup-card h1 {
@@ -2088,7 +2088,7 @@ select {
   padding: 0.75rem;
   border: 1px solid color-mix(in srgb, var(--lime) 33%, transparent);
   border-radius: 0.75rem;
-  background: #202817;
+  background: color-mix(in srgb, var(--lime) 12%, var(--deep));
 }
 .seerr-receipt > svg,
 .seerr-receipt strong,
@@ -2106,7 +2106,7 @@ select {
   inset: 0;
   display: grid;
   place-items: center;
-  background: #100c19d9;
+  background: color-mix(in srgb, var(--deep) 85%, transparent);
   padding: clamp(12px, 3vh, 42px) var(--gutter);
 }
 .seerr-modal > section {
@@ -2493,7 +2493,7 @@ select {
   position: fixed;
   inset: 0;
   z-index: 80;
-  background: #08050cbe;
+  background: color-mix(in srgb, var(--deep) 75%, transparent);
   display: flex;
   justify-content: flex-end;
   padding: 1.2rem;
@@ -2693,7 +2693,7 @@ select {
   gap: 0.35rem 0.95rem;
   padding: 0.48rem 0.95rem;
   border-radius: 999px;
-  background: #171124e8;
+  background: color-mix(in srgb, var(--ink) 91%, transparent);
   border: 1px solid #ffffff1c;
   box-shadow: 0 12px 28px #0000005c;
   backdrop-filter: blur(12px);
@@ -2720,7 +2720,7 @@ select {
   width: 1.48em;
   height: 1.48em;
   border-radius: 50%;
-  background: #282038;
+  background: var(--raised);
   border: 1.5px solid #ffffff30;
   font-size: 0.86em;
   font-weight: 800;
@@ -2785,7 +2785,7 @@ select {
   height: 1.38em;
   padding-inline: 0.36em;
   border-radius: 0.42em;
-  background: #2a213b;
+  background: var(--raised);
   border: 1px solid #ffffff2e;
   color: var(--ivory);
   font-size: 0.74em;
@@ -2838,7 +2838,7 @@ select {
 .controller-state-badge.is-live {
   color: var(--lime);
   border-color: color-mix(in srgb, var(--lime) 46%, transparent);
-  background: #2c2f23;
+  background: color-mix(in srgb, var(--lime) 12%, var(--deep));
 }
 .controller-dot {
   width: 0.48rem;
@@ -2970,7 +2970,7 @@ select {
   display: grid;
   gap: 1rem;
   padding: 1.35rem 1.45rem;
-  background: #1a1328f2;
+  background: color-mix(in srgb, var(--ink) 95%, transparent);
   border: 1px solid #ffffff1c;
   backdrop-filter: blur(18px);
 }
@@ -3089,11 +3089,11 @@ select {
 .connect-status.is-playing {
   color: var(--lime);
   border-color: color-mix(in srgb, var(--lime) 44%, transparent);
-  background: #2b2e22;
+  background: color-mix(in srgb, var(--lime) 12%, var(--deep));
 }
 .connect-status.is-paused {
   color: var(--coral);
-  border-color: #ff978766;
+  border-color: color-mix(in srgb, var(--coral) 40%, transparent);
 }
 .connect-status-dot {
   width: 0.44rem;
@@ -3217,7 +3217,7 @@ select {
   height: 0.65rem;
   transform: translate(-50%, -50%);
   border-radius: 2px;
-  background: #fff8ea88;
+  background: color-mix(in srgb, var(--ivory) 53%, transparent);
 }
 .timeline-preview {
   position: absolute;
@@ -3229,7 +3229,7 @@ select {
   gap: 0.35rem;
   padding: 0.38rem;
   border-radius: 0.78rem;
-  background: #140f21f2;
+  background: color-mix(in srgb, var(--ink) 95%, transparent);
   border: 1px solid #ffffff24;
   box-shadow: 0 14px 32px #00000088;
   backdrop-filter: blur(12px);
@@ -3272,7 +3272,7 @@ select {
   gap: 0.9rem;
   padding: 0.85rem;
   border-radius: 1rem;
-  background: #181126ee;
+  background: color-mix(in srgb, var(--ink) 93%, transparent);
   border: 1px solid #ffffff22;
   box-shadow: 0 16px 38px #00000080;
   backdrop-filter: blur(16px);
@@ -3359,7 +3359,7 @@ select {
   z-index: 6;
   padding: 0.42rem 0.95rem;
   border-radius: 999px;
-  background: #171124eb;
+  background: color-mix(in srgb, var(--ink) 92%, transparent);
   border: 1px solid color-mix(in srgb, var(--lime) 46%, transparent);
   color: var(--lime);
   font-size: 0.86rem;
@@ -3377,7 +3377,7 @@ select {
   gap: 1.25rem;
   padding: 1.15rem 1.3rem;
   border-radius: 1rem;
-  background: linear-gradient(135deg, #221833 0%, #191227 100%);
+  background: linear-gradient(135deg, var(--raised) 0%, var(--deep) 100%);
   border: 1px solid color-mix(in srgb, var(--lime) 22%, transparent);
   flex-wrap: wrap;
 }
@@ -3410,7 +3410,7 @@ select {
   display: grid;
   place-items: center;
   padding: clamp(1rem, 3vw, 2rem);
-  background: #0b0714cc;
+  background: color-mix(in srgb, var(--deep) 80%, transparent);
   backdrop-filter: blur(16px);
 }
 .pair-sheet {
@@ -3845,9 +3845,9 @@ select {
   margin: 0;
   padding: 0.6rem 0.85rem;
   border-radius: 0.7rem;
-  background: rgba(255, 107, 107, 0.14);
-  border: 1px solid rgba(255, 107, 107, 0.38);
-  color: #ffb8b8;
+  background: color-mix(in srgb, var(--coral) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--coral) 38%, transparent);
+  color: color-mix(in srgb, var(--coral) 72%, white);
   font-size: 0.85rem;
 }
 .collection-list {
@@ -4091,9 +4091,9 @@ select {
   gap: 0.3rem;
   padding: 0.34rem 0.68rem;
   border-radius: 999px;
-  border: 1px solid rgba(255, 107, 107, 0.55);
+  border: 1px solid color-mix(in srgb, var(--coral) 55%, transparent);
   background: color-mix(in srgb, var(--ink) 86%, transparent);
-  color: #ffb8b8;
+  color: color-mix(in srgb, var(--coral) 72%, white);
   font-size: 0.76rem;
   font-weight: 700;
   backdrop-filter: blur(8px);
@@ -4101,8 +4101,8 @@ select {
   transition: background 150ms ease, border-color 150ms ease;
 }
 .collection-remove-btn:hover {
-  background: rgba(220, 48, 60, 0.88);
-  border-color: #ff8080;
+  background: color-mix(in srgb, var(--coral) 88%, transparent);
+  border-color: var(--coral);
   color: #ffffff;
 }
 .collection-remove-btn svg {

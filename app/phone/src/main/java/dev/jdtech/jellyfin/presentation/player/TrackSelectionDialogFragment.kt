@@ -15,6 +15,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.fragment.app.DialogFragment
 import androidx.media3.common.C
+import com.google.android.material.color.MaterialColors
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import dev.jdtech.jellyfin.R as PhoneR
 import dev.jdtech.jellyfin.player.local.R
@@ -68,8 +69,24 @@ class TrackSelectionDialogFragment(
                 context.resources.displayMetrics,
             ).toInt()
         }
-        val ivory = ContextCompat.getColor(context, PhoneR.color.studio_player_ivory)
-        val lime = ContextCompat.getColor(context, PhoneR.color.studio_player_lime)
+        val ivory =
+            MaterialColors.getColor(
+                context,
+                com.google.android.material.R.attr.colorOnSurface,
+                ContextCompat.getColor(context, PhoneR.color.studio_player_ivory),
+            )
+        val lime =
+            MaterialColors.getColor(
+                context,
+                androidx.appcompat.R.attr.colorPrimary,
+                ContextCompat.getColor(context, PhoneR.color.studio_player_lime),
+            )
+        val muted =
+            MaterialColors.getColor(
+                context,
+                com.google.android.material.R.attr.colorOnSurfaceVariant,
+                0xFFCEC3DB.toInt(),
+            )
 
         val root =
             LinearLayout(context).apply {
@@ -94,7 +111,7 @@ class TrackSelectionDialogFragment(
                     } else {
                         "Timing offset (positive delay on ExoPlayer; full ± on MPV)"
                     }
-                setTextColor(0xFFCEC3DB.toInt())
+                setTextColor(muted)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
                 setPadding(0, dp(10), 0, dp(6))
             }

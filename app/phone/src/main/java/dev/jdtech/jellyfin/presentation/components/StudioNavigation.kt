@@ -41,9 +41,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.NavKey
 import dev.jdtech.jellyfin.TabBarItem
-import dev.jdtech.jellyfin.presentation.theme.ProjectorInk
-import dev.jdtech.jellyfin.presentation.theme.ProjectorIvory
-import dev.jdtech.jellyfin.presentation.theme.ProjectorLime
 
 @Composable
 internal fun StudioNavigation(
@@ -54,7 +51,7 @@ internal fun StudioNavigation(
 ) {
     val hairline = Color.White.copy(alpha = 0.08f)
     if (rail) {
-        Row(modifier = Modifier.fillMaxHeight().background(ProjectorInk)) {
+        Row(modifier = Modifier.fillMaxHeight().background(MaterialTheme.colorScheme.surfaceContainer)) {
             Column(
                 modifier =
                     Modifier.fillMaxHeight()
@@ -71,7 +68,7 @@ internal fun StudioNavigation(
             VerticalDivider(thickness = 1.dp, color = hairline)
         }
     } else {
-        Column(modifier = Modifier.fillMaxWidth().background(ProjectorInk)) {
+        Column(modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer)) {
             HorizontalDivider(thickness = 1.dp, color = hairline)
             Row(
                 modifier =
@@ -110,14 +107,14 @@ private fun StudioDestination(
     val shape = RoundedCornerShape(14.dp)
     val container by
         animateColorAsState(
-            targetValue = if (selected) ProjectorLime else Color.Transparent,
+            targetValue = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
             label = "nav_container",
         )
     val color by
         animateColorAsState(
             targetValue =
-                if (selected) ProjectorInk
-                else ProjectorIvory.copy(alpha = if (item.enabled) 0.78f else 0.42f),
+                if (selected) MaterialTheme.colorScheme.onPrimary
+                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (item.enabled) 0.78f else 0.42f),
             label = "nav_content",
         )
     Box(

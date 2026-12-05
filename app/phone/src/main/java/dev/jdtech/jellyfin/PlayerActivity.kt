@@ -40,6 +40,7 @@ import coil3.load
 import coil3.request.crossfade
 import coil3.request.transformations
 import coil3.transform.RoundedCornersTransformation
+import com.google.android.material.color.MaterialColors
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import dagger.hilt.android.AndroidEntryPoint
 import dev.jdtech.jellyfin.databinding.ActivityPlayerBinding
@@ -147,6 +148,10 @@ class PlayerActivity : BasePlayerActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Hilt injects the @Inject fields during super.onCreate(), so the preference is only
+        // readable after that call. The theme is still applied before the layout is inflated
+        // below, which is what the views and the window background read.
+        setTheme(studioPlayerThemeFor(appPreferences.getValue(appPreferences.colorTheme)))
 
         val itemId = UUID.fromString(intent.extras!!.getString("itemId"))
         val itemKind = intent.extras!!.getString("itemKind")
@@ -566,7 +571,13 @@ class PlayerActivity : BasePlayerActivity() {
         }
 
         val controller = phone.findViewById<PlayerControlView>(R.id.exo_controller)
-        phone.setBackgroundColor(if (isRemote) getColor(R.color.studio_player_ink) else Color.BLACK)
+        val remoteBackground =
+            MaterialColors.getColor(
+                phone,
+                com.google.android.material.R.attr.colorSurface,
+                Color.BLACK,
+            )
+        phone.setBackgroundColor(if (isRemote) remoteBackground else Color.BLACK)
         phone.controllerShowTimeoutMs = if (isRemote) 0 else phoneControllerTimeout
         if (isRemote) {
             if (isControlsLocked) setControlsLocked(false)
@@ -697,6 +708,20 @@ class PlayerActivity : BasePlayerActivity() {
 
         return builder.setAspectRatio(aspectRatio).setSourceRectHint(sourceRectHint).build()
     }
+
+    private fun studioPlayerThemeFor(themeId: String?): Int =
+        when (themeId?.lowercase()) {
+            "netflix" -> R.style.Theme_Findroid_StudioPlayer_Netflix
+            "hulu" -> R.style.Theme_Findroid_StudioPlayer_Hulu
+            "crunchyroll" -> R.style.Theme_Findroid_StudioPlayer_Crunchyroll
+            "prime" -> R.style.Theme_Findroid_StudioPlayer_Prime
+            "disney" -> R.style.Theme_Findroid_StudioPlayer_Disney
+            "max" -> R.style.Theme_Findroid_StudioPlayer_Max
+            "appletv" -> R.style.Theme_Findroid_StudioPlayer_AppleTv
+            "mubi" -> R.style.Theme_Findroid_StudioPlayer_Mubi
+            "sakura" -> R.style.Theme_Findroid_StudioPlayer_Sakura
+            else -> R.style.Theme_Findroid_StudioPlayer
+        }
 
     private fun pictureInPicture() {
         if (!isPipSupported || externalPlayerView != null) {

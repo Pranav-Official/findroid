@@ -21,16 +21,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.models.FindroidCollection
-import dev.jdtech.jellyfin.presentation.theme.ProjectorInk
-import dev.jdtech.jellyfin.presentation.theme.ProjectorIvory
-import dev.jdtech.jellyfin.presentation.theme.ProjectorLime
-
-private val LibraryTileScrim =
-    Brush.verticalGradient(
-        0f to ProjectorInk.copy(alpha = 0.12f),
-        0.65f to ProjectorInk.copy(alpha = 0.72f),
-        1f to ProjectorInk.copy(alpha = 0.96f),
-    )
 
 @Composable
 internal fun LibraryTile(
@@ -40,6 +30,12 @@ internal fun LibraryTile(
 ) {
     val image = library.images.backdrop ?: library.images.primary
     val shape = RoundedCornerShape(18.dp)
+    val scrim =
+        Brush.verticalGradient(
+            0f to MaterialTheme.colorScheme.surface.copy(alpha = 0.12f),
+            0.65f to MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
+            1f to MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+        )
     Box(
         modifier =
             modifier
@@ -55,14 +51,14 @@ internal fun LibraryTile(
         }
         Box(
             Modifier.matchParentSize()
-                .background(LibraryTileScrim),
+                .background(scrim),
         )
         if (image == null) {
             Icon(
                 painterResource(CoreR.drawable.ic_library),
                 contentDescription = null,
                 modifier = Modifier.align(Alignment.TopStart).padding(16.dp),
-                tint = ProjectorLime.copy(alpha = 0.8f),
+                tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
             )
         }
         Row(
@@ -72,13 +68,13 @@ internal fun LibraryTile(
             Text(
                 library.name,
                 style = MaterialTheme.typography.titleLarge,
-                color = ProjectorIvory,
+                color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f),
             )
             Icon(
                 painterResource(CoreR.drawable.ic_arrow_right),
                 contentDescription = null,
-                tint = ProjectorLime,
+                tint = MaterialTheme.colorScheme.primary,
             )
         }
     }

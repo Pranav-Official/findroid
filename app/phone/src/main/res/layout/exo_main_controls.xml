@@ -68,7 +68,7 @@
                     android:fontFamily="@font/bricolage_grotesque_bold"
                     android:maxLines="1"
                     android:textAppearance="@style/TextAppearance.Material3.TitleLarge"
-                    android:textColor="@color/studio_player_ivory"
+                    android:textColor="?attr/colorOnSurface"
                     tools:text="The Dawn of Despair" />
 
                 <TextView
@@ -79,7 +79,7 @@
                     android:ellipsize="end"
                     android:maxLines="1"
                     android:textAppearance="@style/TextAppearance.Material3.LabelLarge"
-                    android:textColor="@color/studio_player_lime"
+                    android:textColor="?attr/colorPrimary"
                     android:visibility="gone" />
 
             </LinearLayout>
@@ -244,7 +244,7 @@
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:maxWidth="168dp"
-                android:textColor="@color/studio_player_ivory"
+                android:textColor="?attr/colorOnSurface"
                 android:textSize="11sp"
                 android:textStyle="bold"
                 android:visibility="gone"
@@ -256,7 +256,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:fontFamily="monospace"
-                android:textColor="@color/studio_player_lime"
+                android:textColor="?attr/colorPrimary"
                 android:textSize="12sp"
                 android:textStyle="bold"
                 tools:text="14:22" />
@@ -307,8 +307,8 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:contentDescription="@string/player_controls_progress"
-            app:played_color="@color/studio_player_lime"
-            app:scrubber_color="@color/studio_player_lime" />
+            app:played_color="?attr/colorPrimary"
+            app:scrubber_color="?attr/colorPrimary" />
 
     </LinearLayout>
 
@@ -346,10 +346,10 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:background="@drawable/circle_background"
-            android:backgroundTint="@color/studio_player_lime"
+            android:backgroundTint="?attr/colorPrimary"
             android:padding="16dp"
             android:src="@drawable/ic_play"
-            app:tint="@color/studio_player_ink"
+            app:tint="?attr/colorOnPrimary"
             android:contentDescription="@string/player_controls_play_pause" />
 
         <ImageButton

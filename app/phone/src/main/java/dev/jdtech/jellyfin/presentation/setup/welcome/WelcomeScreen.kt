@@ -42,7 +42,6 @@ import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.presentation.pairing.QrPairSheet
 import dev.jdtech.jellyfin.presentation.setup.components.RootLayout
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
-import dev.jdtech.jellyfin.presentation.theme.ProjectorLime
 import dev.jdtech.jellyfin.setup.R as SetupR
 import dev.jdtech.jellyfin.setup.presentation.welcome.WelcomeAction
 
@@ -96,7 +95,7 @@ private fun WelcomeScreenLayout(
                         .widthIn(max = 440.dp)
                         .aspectRatio(2.1f)
                         .clip(MaterialTheme.shapes.large)
-                        .background(ProjectorLime),
+                        .background(MaterialTheme.colorScheme.primary),
                 contentAlignment = Alignment.Center,
             ) {
                 Image(
