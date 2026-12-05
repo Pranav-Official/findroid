@@ -1,9 +1,11 @@
 package dev.jdtech.jellyfin.models
 
+import androidx.compose.runtime.Immutable
 import dev.jdtech.jellyfin.repository.JellyfinRepository
 import java.util.UUID
 import org.jellyfin.sdk.model.api.BaseItemDto
 
+@Immutable
 data class FindroidPerson(
     val id: UUID,
     val name: String,

@@ -36,7 +36,8 @@ import java.io.File
 import java.util.UUID
 import kotlin.Exception
 import kotlin.math.ceil
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import timber.log.Timber
 
 class DownloaderImpl(
@@ -55,7 +56,7 @@ class DownloaderImpl(
         item: FindroidItem,
         sourceId: String,
         storageIndex: Int,
-    ): Pair<Long, UiText?> = coroutineScope {
+    ): Pair<Long, UiText?> = withContext(Dispatchers.IO) {
         try {
             val source =
                 jellyfinRepository.getMediaSources(item.id, true).first { it.id == sourceId }
@@ -72,7 +73,7 @@ class DownloaderImpl(
                     Environment.getExternalStorageState(storageLocation) !=
                         Environment.MEDIA_MOUNTED
             ) {
-                return@coroutineScope Pair(
+                return@withContext Pair(
                     -1,
                     UiText.StringResource(CoreR.string.storage_unavailable),
                 )
@@ -81,7 +82,7 @@ class DownloaderImpl(
                 Uri.fromFile(File(storageLocation, "downloads/${item.id}.${source.id}.download"))
             val stats = StatFs(storageLocation.path)
             if (stats.availableBytes < source.size) {
-                return@coroutineScope Pair(
+                return@withContext Pair(
                     -1,
                     UiText.StringResource(
                         CoreR.string.not_enough_storage,
@@ -147,14 +148,14 @@ class DownloaderImpl(
             }
 
             startImagesDownloader(item)
-            return@coroutineScope Pair(downloadId, null)
+            return@withContext Pair(downloadId, null)
         } catch (e: Exception) {
             try {
                 val source = jellyfinRepository.getMediaSources(item.id).first { it.id == sourceId }
                 deleteItem(item, source)
             } catch (_: Exception) {}
             Timber.e(e)
-            return@coroutineScope Pair(
+            return@withContext Pair(
                 -1,
                 if (e.message != null) UiText.DynamicString(e.message!!)
                 else UiText.StringResource(CoreR.string.unknown_error),
@@ -163,15 +164,18 @@ class DownloaderImpl(
     }
 
     override suspend fun cancelDownload(item: FindroidItem, downloadId: Long) {
-        val source =
-            database.getSourceByDownloadId(downloadId)?.toFindroidSource(database) ?: return
-        if (source.downloadId != null) {
-            downloadManager.remove(source.downloadId!!)
+        withContext(Dispatchers.IO) {
+            val source =
+                database.getSourceByDownloadId(downloadId)?.toFindroidSource(database) ?: return@withContext
+            if (source.downloadId != null) {
+                downloadManager.remove(source.downloadId!!)
+            }
+            deleteItem(item, source)
         }
-        deleteItem(item, source)
     }
 
     override suspend fun deleteItem(item: FindroidItem, source: FindroidSource) {
+        withContext(Dispatchers.IO) {
         when (item) {
             is FindroidMovie -> {
                 database.deleteMovie(item.id)
@@ -208,13 +212,15 @@ class DownloaderImpl(
 
         File(context.filesDir, "trickplay/${item.id}").deleteRecursively()
         File(context.filesDir, "images/${item.id}").deleteRecursively()
+        }
     }
 
-    override suspend fun getProgress(downloadId: Long?): Pair<Int, Int> {
+    override suspend fun getProgress(downloadId: Long?): Pair<Int, Int> =
+        withContext(Dispatchers.IO) {
         var downloadStatus = -1
         var progress = -1
         if (downloadId == null) {
-            return Pair(downloadStatus, progress)
+            return@withContext Pair(downloadStatus, progress)
         }
         val query = DownloadManager.Query().setFilterById(downloadId)
         downloadManager.query(query).use { cursor ->
@@ -248,7 +254,7 @@ class DownloaderImpl(
                 downloadStatus = DownloadManager.STATUS_FAILED
             }
         }
-        return Pair(downloadStatus, progress)
+        Pair(downloadStatus, progress)
     }
 
     private suspend fun downloadExternalMediaStreams(
@@ -256,8 +262,9 @@ class DownloaderImpl(
         source: FindroidSource,
         storageIndex: Int = 0,
     ) {
-        val storageLocation = context.getExternalFilesDirs(null)[storageIndex]
-        for (mediaStream in source.mediaStreams.filter { it.isExternal }) {
+        withContext(Dispatchers.IO) {
+            val storageLocation = context.getExternalFilesDirs(null)[storageIndex]
+            for (mediaStream in source.mediaStreams.filter { it.isExternal }) {
             val id = UUID.randomUUID()
             val streamPath =
                 Uri.fromFile(
@@ -279,6 +286,7 @@ class DownloaderImpl(
                     .setDestinationUri(streamPath)
             val downloadId = downloadManager.enqueue(request)
             database.setMediaStreamDownloadId(id, downloadId)
+            }
         }
     }
 
@@ -287,6 +295,7 @@ class DownloaderImpl(
         sourceId: String,
         trickplayInfo: FindroidTrickplayInfo,
     ) {
+        withContext(Dispatchers.IO) {
         val maxIndex =
             ceil(
                     trickplayInfo.thumbnailCount
@@ -301,6 +310,7 @@ class DownloaderImpl(
             }
         }
         saveTrickplayData(itemId, sourceId, trickplayInfo, byteArrays)
+        }
     }
 
     private suspend fun saveTrickplayData(
@@ -309,12 +319,14 @@ class DownloaderImpl(
         trickplayInfo: FindroidTrickplayInfo,
         byteArrays: List<ByteArray>,
     ) {
-        val basePath = "trickplay/$itemId/$sourceId"
-        database.insertTrickplayInfo(trickplayInfo.toFindroidTrickplayInfoDto(sourceId))
-        File(context.filesDir, basePath).mkdirs()
-        for ((i, byteArray) in byteArrays.withIndex()) {
-            val file = File(context.filesDir, "$basePath/$i")
-            file.writeBytes(byteArray)
+        withContext(Dispatchers.IO) {
+            val basePath = "trickplay/$itemId/$sourceId"
+            database.insertTrickplayInfo(trickplayInfo.toFindroidTrickplayInfoDto(sourceId))
+            File(context.filesDir, basePath).mkdirs()
+            for ((i, byteArray) in byteArrays.withIndex()) {
+                val file = File(context.filesDir, "$basePath/$i")
+                file.writeBytes(byteArray)
+            }
         }
     }
 

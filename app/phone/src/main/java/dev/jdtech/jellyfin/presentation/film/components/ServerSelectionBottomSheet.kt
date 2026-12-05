@@ -83,7 +83,7 @@ private fun ServerSelectionBottomSheetLayout(
                 ),
             verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacings.medium),
         ) {
-            items(items = state.servers, key = { it.server.id }) { server ->
+            items(items = state.servers, key = { it.server.id }, contentType = { "server" }) { server ->
                 ServerSelectionItem(
                     server = server,
                     selected = server.server.id == currentServerId,
@@ -93,7 +93,7 @@ private fun ServerSelectionBottomSheetLayout(
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
-            item(key = "manage") {
+            item(key = "manage", contentType = "action") {
                 OutlinedButton(onClick = onManage, modifier = Modifier.fillMaxWidth()) {
                     Text(text = stringResource(CoreR.string.manage_servers))
                 }

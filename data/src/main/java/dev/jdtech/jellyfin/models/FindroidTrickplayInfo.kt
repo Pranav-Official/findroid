@@ -1,7 +1,9 @@
 package dev.jdtech.jellyfin.models
 
+import androidx.compose.runtime.Immutable
 import org.jellyfin.sdk.model.api.TrickplayInfoDto
 
+@Immutable
 data class FindroidTrickplayInfo(
     val width: Int,
     val height: Int,

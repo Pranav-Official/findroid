@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
@@ -19,32 +20,36 @@ fun rememberSafePadding(handleStartInsets: Boolean = true): SafePadding {
 
     val windowSizeClass = currentWindowAdaptiveInfo().windowSizeClass
 
-    val safePaddingStart =
-        if (handleStartInsets) {
-            with(density) { WindowInsets.safeDrawing.getLeft(this, layoutDirection).toDp() }
-        } else {
-            // Navigation rail handles safe drawing inset in medium and expanded width
-            when {
-                windowSizeClass.isWidthAtLeastBreakpoint(
-                    WindowSizeClass.WIDTH_DP_EXPANDED_LOWER_BOUND,
-                ) -> 0.dp
-                windowSizeClass.isWidthAtLeastBreakpoint(
-                    WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND,
-                ) -> 0.dp
-                else ->
-                    with(density) { WindowInsets.safeDrawing.getLeft(this, layoutDirection).toDp() }
+    // `WindowInsets.safeDrawing` is a @Composable read, so the raw inset values have to be
+    // resolved here; only the Dp conversion and the breakpoint decision are remembered.
+    val safeDrawing = WindowInsets.safeDrawing
+    val insetStart = safeDrawing.getLeft(density, layoutDirection)
+    val insetTop = safeDrawing.getTop(density)
+    val insetEnd = safeDrawing.getRight(density, layoutDirection)
+    val insetBottom = safeDrawing.getBottom(density)
+
+    return remember(insetStart, insetTop, insetEnd, insetBottom, windowSizeClass, handleStartInsets) {
+        val safePaddingStart =
+            if (handleStartInsets) {
+                with(density) { insetStart.toDp() }
+            } else {
+                // Navigation rail handles safe drawing inset in medium and expanded width
+                when {
+                    windowSizeClass.isWidthAtLeastBreakpoint(
+                        WindowSizeClass.WIDTH_DP_EXPANDED_LOWER_BOUND,
+                    ) -> 0.dp
+                    windowSizeClass.isWidthAtLeastBreakpoint(
+                        WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND,
+                    ) -> 0.dp
+                    else -> with(density) { insetStart.toDp() }
+                }
             }
-        }
 
-    val safePaddingTop = with(density) { WindowInsets.safeDrawing.getTop(this).toDp() }
-    val safePaddingEnd =
-        with(density) { WindowInsets.safeDrawing.getRight(this, layoutDirection).toDp() }
-    val safePaddingBottom = with(density) { WindowInsets.safeDrawing.getBottom(this).toDp() }
-
-    return SafePadding(
-        start = safePaddingStart,
-        top = safePaddingTop,
-        end = safePaddingEnd,
-        bottom = safePaddingBottom,
-    )
+        SafePadding(
+            start = safePaddingStart,
+            top = with(density) { insetTop.toDp() },
+            end = with(density) { insetEnd.toDp() },
+            bottom = with(density) { insetBottom.toDp() },
+        )
+    }
 }

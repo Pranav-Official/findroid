@@ -10,8 +10,11 @@ import dev.jdtech.jellyfin.repository.JellyfinRepository
 import java.util.UUID
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.jellyfin.sdk.model.api.PersonKind
@@ -27,12 +30,21 @@ class ShowViewModel @Inject constructor(private val repository: JellyfinReposito
         this.showId = showId
         viewModelScope.launch {
             try {
-                val show = repository.getShow(showId)
-                val nextUp = getNextUp(showId)
-                val seasons = repository.getSeasons(showId)
-                val actors = getActors(show)
-                val director = getDirector(show)
-                val writers = getWriters(show)
+                val (show, nextUp, seasons) =
+                    coroutineScope {
+                        val showDeferred = async { repository.getShow(showId) }
+                        val show = showDeferred.await()
+                        val nextUpDeferred = async { getNextUp(showId) }
+                        val seasonsDeferred = async { repository.getSeasons(showId) }
+                        Triple(show, nextUpDeferred.await(), seasonsDeferred.await())
+                    }
+                val (actors, director, writers) =
+                    coroutineScope {
+                        val actorsDeferred = async { getActors(show) }
+                        val directorDeferred = async { getDirector(show) }
+                        val writersDeferred = async { getWriters(show) }
+                        Triple(actorsDeferred.await(), directorDeferred.await(), writersDeferred.await())
+                    }
                 _state.emit(
                     _state.value.copy(
                         show = show,
@@ -75,31 +87,53 @@ class ShowViewModel @Inject constructor(private val repository: JellyfinReposito
         }
     }
 
+    private fun markPlayed(played: Boolean, call: suspend () -> Unit) {
+        viewModelScope.launch {
+            val previous = _state.value.show
+            if (previous != null) {
+                _state.update { it.copy(show = previous.copy(played = played)) }
+            }
+            try {
+                call()
+                if (previous == null) {
+                    loadShow(showId)
+                }
+            } catch (e: Exception) {
+                _state.emit(_state.value.copy(show = previous, error = e))
+            }
+        }
+    }
+
+    private fun markFavorite(favorite: Boolean, call: suspend () -> Unit) {
+        viewModelScope.launch {
+            val previous = _state.value.show
+            if (previous != null) {
+                _state.update { it.copy(show = previous.copy(favorite = favorite)) }
+            }
+            try {
+                call()
+                if (previous == null) {
+                    loadShow(showId)
+                }
+            } catch (e: Exception) {
+                _state.emit(_state.value.copy(show = previous, error = e))
+            }
+        }
+    }
+
     fun onAction(action: ShowAction) {
         when (action) {
             is ShowAction.MarkAsPlayed -> {
-                viewModelScope.launch {
-                    repository.markAsPlayed(showId)
-                    loadShow(showId)
-                }
+                markPlayed(true) { repository.markAsPlayed(showId) }
             }
             is ShowAction.UnmarkAsPlayed -> {
-                viewModelScope.launch {
-                    repository.markAsUnplayed(showId)
-                    loadShow(showId)
-                }
+                markPlayed(false) { repository.markAsUnplayed(showId) }
             }
             is ShowAction.MarkAsFavorite -> {
-                viewModelScope.launch {
-                    repository.markAsFavorite(showId)
-                    loadShow(showId)
-                }
+                markFavorite(true) { repository.markAsFavorite(showId) }
             }
             is ShowAction.UnmarkAsFavorite -> {
-                viewModelScope.launch {
-                    repository.unmarkAsFavorite(showId)
-                    loadShow(showId)
-                }
+                markFavorite(false) { repository.unmarkAsFavorite(showId) }
             }
             else -> Unit
         }

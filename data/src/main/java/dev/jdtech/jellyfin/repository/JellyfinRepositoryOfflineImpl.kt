@@ -17,10 +17,13 @@ import dev.jdtech.jellyfin.models.PlaybackSession
 import dev.jdtech.jellyfin.models.SortBy
 import dev.jdtech.jellyfin.models.SortOrder
 import dev.jdtech.jellyfin.models.toFindroidEpisode
+import dev.jdtech.jellyfin.models.toFindroidEpisodes
 import dev.jdtech.jellyfin.models.toFindroidMovie
+import dev.jdtech.jellyfin.models.toFindroidMovies
 import dev.jdtech.jellyfin.models.toFindroidSeason
 import dev.jdtech.jellyfin.models.toFindroidSegment
 import dev.jdtech.jellyfin.models.toFindroidShow
+import dev.jdtech.jellyfin.models.toFindroidShows
 import dev.jdtech.jellyfin.models.toFindroidSource
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import java.io.File
@@ -51,21 +54,25 @@ class JellyfinRepositoryOfflineImpl(
 
     override suspend fun getMovie(itemId: UUID): FindroidMovie =
         withContext(Dispatchers.IO) {
+            jellyfinApi.awaitConfigured()
             database.getMovie(itemId).toFindroidMovie(database, jellyfinApi.userId!!)
         }
 
     override suspend fun getShow(itemId: UUID): FindroidShow =
         withContext(Dispatchers.IO) {
+            jellyfinApi.awaitConfigured()
             database.getShow(itemId).toFindroidShow(database, jellyfinApi.userId!!)
         }
 
     override suspend fun getSeason(itemId: UUID): FindroidSeason =
         withContext(Dispatchers.IO) {
+            jellyfinApi.awaitConfigured()
             database.getSeason(itemId).toFindroidSeason(database, jellyfinApi.userId!!)
         }
 
     override suspend fun getEpisode(itemId: UUID): FindroidEpisode =
         withContext(Dispatchers.IO) {
+            jellyfinApi.awaitConfigured()
             database.getEpisode(itemId).toFindroidEpisode(database, jellyfinApi.userId!!)
         }
 
@@ -117,18 +124,19 @@ class JellyfinRepositoryOfflineImpl(
 
     override suspend fun getSearchItems(query: String): List<FindroidItem> {
         return withContext(Dispatchers.IO) {
+            jellyfinApi.awaitConfigured()
             val movies =
                 database
                     .searchMovies(appPreferences.getValue(appPreferences.currentServer)!!, query)
-                    .map { it.toFindroidMovie(database, jellyfinApi.userId!!) }
+                    .toFindroidMovies(database, jellyfinApi.userId!!)
             val shows =
                 database
                     .searchShows(appPreferences.getValue(appPreferences.currentServer)!!, query)
-                    .map { it.toFindroidShow(database, jellyfinApi.userId!!) }
+                    .toFindroidShows(database, jellyfinApi.userId!!)
             val episodes =
                 database
                     .searchEpisodes(appPreferences.getValue(appPreferences.currentServer)!!, query)
-                    .map { it.toFindroidEpisode(database, jellyfinApi.userId!!) }
+                    .toFindroidEpisodes(database, jellyfinApi.userId!!)
             movies + shows + episodes
         }
     }
@@ -139,16 +147,21 @@ class JellyfinRepositoryOfflineImpl(
 
     override suspend fun getResumeItems(): List<FindroidItem> {
         return withContext(Dispatchers.IO) {
+            jellyfinApi.awaitConfigured()
             val movies =
                 database
-                    .getMoviesByServerId(appPreferences.getValue(appPreferences.currentServer)!!)
-                    .map { it.toFindroidMovie(database, jellyfinApi.userId!!) }
-                    .filter { it.playbackPositionTicks > 0 }
+                    .getMoviesWithProgress(
+                        jellyfinApi.userId!!,
+                        appPreferences.getValue(appPreferences.currentServer)!!,
+                    )
+                    .toFindroidMovies(database, jellyfinApi.userId!!)
             val episodes =
                 database
-                    .getEpisodesByServerId(appPreferences.getValue(appPreferences.currentServer)!!)
-                    .map { it.toFindroidEpisode(database, jellyfinApi.userId!!) }
-                    .filter { it.playbackPositionTicks > 0 }
+                    .getEpisodesWithProgress(
+                        jellyfinApi.userId!!,
+                        appPreferences.getValue(appPreferences.currentServer)!!,
+                    )
+                    .toFindroidEpisodes(database, jellyfinApi.userId!!)
             movies + episodes
         }
     }
@@ -159,6 +172,7 @@ class JellyfinRepositoryOfflineImpl(
 
     override suspend fun getSeasons(seriesId: UUID, offline: Boolean): List<FindroidSeason> =
         withContext(Dispatchers.IO) {
+            jellyfinApi.awaitConfigured()
             database.getSeasonsByShowId(seriesId).map {
                 it.toFindroidSeason(database, jellyfinApi.userId!!)
             }
@@ -166,6 +180,7 @@ class JellyfinRepositoryOfflineImpl(
 
     override suspend fun getNextUp(seriesId: UUID?): List<FindroidEpisode> {
         return withContext(Dispatchers.IO) {
+            jellyfinApi.awaitConfigured()
             val result = mutableListOf<FindroidEpisode>()
             val shows =
                 database
@@ -173,9 +188,10 @@ class JellyfinRepositoryOfflineImpl(
                     .filter { if (seriesId != null) it.id == seriesId else true }
             for (show in shows) {
                 val episodes =
-                    database.getEpisodesByShowId(show.id).map {
-                        it.toFindroidEpisode(database, jellyfinApi.userId!!)
-                    }
+                    database.getEpisodesByShowId(show.id).toFindroidEpisodes(
+                        database,
+                        jellyfinApi.userId!!,
+                    )
                 val indexOfLastPlayed = episodes.indexOfLast { it.played }
                 if (indexOfLastPlayed == -1) {
                     result.add(episodes.first())
@@ -196,10 +212,12 @@ class JellyfinRepositoryOfflineImpl(
         offline: Boolean,
     ): List<FindroidEpisode> =
         withContext(Dispatchers.IO) {
+            jellyfinApi.awaitConfigured()
             val items =
-                database.getEpisodesBySeasonId(seasonId).map {
-                    it.toFindroidEpisode(database, jellyfinApi.userId!!)
-                }
+                database.getEpisodesBySeasonId(seasonId).toFindroidEpisodes(
+                    database,
+                    jellyfinApi.userId!!,
+                )
             if (startItemId != null) return@withContext items.dropWhile { it.id != startItemId }
             items
         }
@@ -239,6 +257,7 @@ class JellyfinRepositoryOfflineImpl(
         session: PlaybackSession?,
     ) {
         withContext(Dispatchers.IO) {
+            jellyfinApi.awaitConfigured()
             when {
                 playedPercentage < 10 -> {
                     database.setPlaybackPositionTicks(itemId, jellyfinApi.userId!!, positionTicks)
@@ -264,6 +283,7 @@ class JellyfinRepositoryOfflineImpl(
         session: PlaybackSession?,
     ) {
         withContext(Dispatchers.IO) {
+            jellyfinApi.awaitConfigured()
             database.setPlaybackPositionTicks(itemId, jellyfinApi.userId!!, positionTicks)
             database.setUserDataToBeSynced(jellyfinApi.userId!!, itemId, true)
         }
@@ -271,6 +291,7 @@ class JellyfinRepositoryOfflineImpl(
 
     override suspend fun markAsFavorite(itemId: UUID) {
         withContext(Dispatchers.IO) {
+            jellyfinApi.awaitConfigured()
             database.setFavorite(jellyfinApi.userId!!, itemId, true)
             database.setUserDataToBeSynced(jellyfinApi.userId!!, itemId, true)
         }
@@ -278,6 +299,7 @@ class JellyfinRepositoryOfflineImpl(
 
     override suspend fun unmarkAsFavorite(itemId: UUID) {
         withContext(Dispatchers.IO) {
+            jellyfinApi.awaitConfigured()
             database.setFavorite(jellyfinApi.userId!!, itemId, false)
             database.setUserDataToBeSynced(jellyfinApi.userId!!, itemId, true)
         }
@@ -285,6 +307,7 @@ class JellyfinRepositoryOfflineImpl(
 
     override suspend fun markAsPlayed(itemId: UUID) {
         withContext(Dispatchers.IO) {
+            jellyfinApi.awaitConfigured()
             database.setPlayed(jellyfinApi.userId!!, itemId, true)
             database.setPlaybackPositionTicks(itemId, jellyfinApi.userId!!, 0)
             database.setUserDataToBeSynced(jellyfinApi.userId!!, itemId, true)
@@ -293,6 +316,7 @@ class JellyfinRepositoryOfflineImpl(
 
     override suspend fun markAsUnplayed(itemId: UUID) {
         withContext(Dispatchers.IO) {
+            jellyfinApi.awaitConfigured()
             database.setPlayed(jellyfinApi.userId!!, itemId, false)
             database.setUserDataToBeSynced(jellyfinApi.userId!!, itemId, true)
         }
@@ -312,16 +336,17 @@ class JellyfinRepositoryOfflineImpl(
 
     override suspend fun getDownloads(): List<FindroidItem> =
         withContext(Dispatchers.IO) {
+            jellyfinApi.awaitConfigured()
             val items = mutableListOf<FindroidItem>()
             items.addAll(
                 database
                     .getMoviesByServerId(appPreferences.getValue(appPreferences.currentServer)!!)
-                    .map { it.toFindroidMovie(database, jellyfinApi.userId!!) },
+                    .toFindroidMovies(database, jellyfinApi.userId!!),
             )
             items.addAll(
                 database
                     .getShowsByServerId(appPreferences.getValue(appPreferences.currentServer)!!)
-                    .map { it.toFindroidShow(database, jellyfinApi.userId!!) },
+                    .toFindroidShows(database, jellyfinApi.userId!!),
             )
             items
         }

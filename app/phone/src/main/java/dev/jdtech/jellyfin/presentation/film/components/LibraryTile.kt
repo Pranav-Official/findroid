@@ -25,6 +25,13 @@ import dev.jdtech.jellyfin.presentation.theme.ProjectorInk
 import dev.jdtech.jellyfin.presentation.theme.ProjectorIvory
 import dev.jdtech.jellyfin.presentation.theme.ProjectorLime
 
+private val LibraryTileScrim =
+    Brush.verticalGradient(
+        0f to ProjectorInk.copy(alpha = 0.12f),
+        0.65f to ProjectorInk.copy(alpha = 0.72f),
+        1f to ProjectorInk.copy(alpha = 0.96f),
+    )
+
 @Composable
 internal fun LibraryTile(
     library: FindroidCollection,
@@ -48,13 +55,7 @@ internal fun LibraryTile(
         }
         Box(
             Modifier.matchParentSize()
-                .background(
-                    Brush.verticalGradient(
-                        0f to ProjectorInk.copy(alpha = 0.12f),
-                        0.65f to ProjectorInk.copy(alpha = 0.72f),
-                        1f to ProjectorInk.copy(alpha = 0.96f),
-                    ),
-                ),
+                .background(LibraryTileScrim),
         )
         if (image == null) {
             Icon(

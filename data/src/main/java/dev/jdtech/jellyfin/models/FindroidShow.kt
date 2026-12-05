@@ -1,5 +1,6 @@
 package dev.jdtech.jellyfin.models
 
+import androidx.compose.runtime.Immutable
 import dev.jdtech.jellyfin.database.ServerDatabaseDao
 import dev.jdtech.jellyfin.repository.JellyfinRepository
 import java.util.UUID
@@ -7,6 +8,7 @@ import org.jellyfin.sdk.model.DateTime
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.PlayAccess
 
+@Immutable
 data class FindroidShow(
     override val id: UUID,
     override val name: String,
@@ -73,6 +75,10 @@ suspend fun FindroidShowDto.toFindroidShow(
     userId: UUID,
 ): FindroidShow {
     val userData = database.getUserDataOrCreateNew(id, userId)
+    return toFindroidShow(userData)
+}
+
+private fun FindroidShowDto.toFindroidShow(userData: FindroidUserDataDto): FindroidShow {
     return FindroidShow(
         id = id,
         name = name,
@@ -96,4 +102,32 @@ suspend fun FindroidShowDto.toFindroidShow(
         trailer = null,
         images = toLocalFindroidImages(itemId = id),
     )
+}
+
+/**
+ * Batched version of [FindroidShowDto.toFindroidShow]: loads user data for all shows with a
+ * single query instead of one round of queries per item.
+ */
+suspend fun List<FindroidShowDto>.toFindroidShows(
+    database: ServerDatabaseDao,
+    userId: UUID,
+): List<FindroidShow> {
+    if (isEmpty()) return emptyList()
+    val userDataByItemId =
+        database.getUserDataByItemIds(userId, map { it.id }).associateBy { it.itemId }
+            .toMutableMap()
+    return map { dto ->
+        val userData =
+            userDataByItemId.getOrPut(dto.id) {
+                FindroidUserDataDto(
+                    userId = userId,
+                    itemId = dto.id,
+                    played = false,
+                    favorite = false,
+                    playbackPositionTicks = 0L,
+                )
+                    .also { database.insertUserData(it) }
+            }
+        dto.toFindroidShow(userData)
+    }
 }

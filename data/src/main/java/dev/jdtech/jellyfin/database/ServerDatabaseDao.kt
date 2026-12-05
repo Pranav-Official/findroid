@@ -113,6 +113,9 @@ interface ServerDatabaseDao {
     @Query("SELECT * FROM sources WHERE itemId = :itemId")
     suspend fun getSources(itemId: UUID): List<FindroidSourceDto>
 
+    @Query("SELECT * FROM sources WHERE itemId IN (:itemIds)")
+    suspend fun getSourcesByItemIds(itemIds: List<UUID>): List<FindroidSourceDto>
+
     @Query("SELECT * FROM sources WHERE downloadId = :downloadId")
     suspend fun getSourceByDownloadId(downloadId: Long): FindroidSourceDto?
 
@@ -133,6 +136,9 @@ interface ServerDatabaseDao {
 
     @Query("SELECT * FROM mediastreams WHERE sourceId = :sourceId")
     suspend fun getMediaStreamsBySourceId(sourceId: String): List<FindroidMediaStreamDto>
+
+    @Query("SELECT * FROM mediastreams WHERE sourceId IN (:sourceIds)")
+    suspend fun getMediaStreamsBySourceIds(sourceIds: List<String>): List<FindroidMediaStreamDto>
 
     @Query("SELECT * FROM mediastreams WHERE downloadId = :downloadId")
     suspend fun getMediaStreamByDownloadId(downloadId: Long): FindroidMediaStreamDto?
@@ -158,6 +164,13 @@ interface ServerDatabaseDao {
 
     @Query("SELECT * FROM movies WHERE serverId = :serverId ORDER BY name ASC")
     suspend fun getMoviesByServerId(serverId: String): List<FindroidMovieDto>
+
+    @Query(
+        "SELECT movies.* FROM movies INNER JOIN userdata ON userdata.itemId = movies.id " +
+            "WHERE userdata.userId = :userId AND userdata.playbackPositionTicks > 0 " +
+            "AND movies.serverId = :serverId ORDER BY movies.name ASC",
+    )
+    suspend fun getMoviesWithProgress(userId: UUID, serverId: String): List<FindroidMovieDto>
 
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertShow(show: FindroidShowDto)
 
@@ -200,6 +213,14 @@ interface ServerDatabaseDao {
     )
     suspend fun getEpisodesByServerId(serverId: String): List<FindroidEpisodeDto>
 
+    @Query(
+        "SELECT episodes.* FROM episodes INNER JOIN userdata ON userdata.itemId = episodes.id " +
+            "WHERE userdata.userId = :userId AND userdata.playbackPositionTicks > 0 " +
+            "AND episodes.serverId = :serverId " +
+            "ORDER BY episodes.seriesName ASC, episodes.parentIndexNumber ASC, episodes.indexNumber ASC",
+    )
+    suspend fun getEpisodesWithProgress(userId: UUID, serverId: String): List<FindroidEpisodeDto>
+
     @Query("DELETE FROM episodes WHERE id = :id") suspend fun deleteEpisode(id: UUID)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -214,6 +235,12 @@ interface ServerDatabaseDao {
 
     @Query("SELECT * FROM userdata WHERE itemId = :itemId AND userId = :userId")
     suspend fun getUserData(itemId: UUID, userId: UUID): FindroidUserDataDto?
+
+    @Query("SELECT * FROM userdata WHERE userId = :userId AND itemId IN (:itemIds)")
+    suspend fun getUserDataByItemIds(userId: UUID, itemIds: List<UUID>): List<FindroidUserDataDto>
+
+    @Query("SELECT * FROM userdata WHERE userId = :userId AND toBeSynced = 1")
+    suspend fun getPendingUserData(userId: UUID): List<FindroidUserDataDto>
 
     @Transaction
     suspend fun getUserDataOrCreateNew(itemId: UUID, userId: UUID): FindroidUserDataDto {
@@ -262,4 +289,7 @@ interface ServerDatabaseDao {
 
     @Query("SELECT * FROM trickplayInfos WHERE sourceId = :sourceId")
     suspend fun getTrickplayInfo(sourceId: String): FindroidTrickplayInfoDto?
+
+    @Query("SELECT * FROM trickplayInfos WHERE sourceId IN (:sourceIds)")
+    suspend fun getTrickplayInfos(sourceIds: List<String>): List<FindroidTrickplayInfoDto>
 }

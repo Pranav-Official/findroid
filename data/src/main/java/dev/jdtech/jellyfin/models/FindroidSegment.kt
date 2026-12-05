@@ -1,5 +1,6 @@
 package dev.jdtech.jellyfin.models
 
+import androidx.compose.runtime.Immutable
 import org.jellyfin.sdk.model.api.MediaSegmentDto
 import org.jellyfin.sdk.model.api.MediaSegmentType
 
@@ -22,6 +23,7 @@ private fun MediaSegmentType.toFindroidSegmentType(): FindroidSegmentType =
         MediaSegmentType.COMMERCIAL -> FindroidSegmentType.COMMERCIAL
     }
 
+@Immutable
 data class FindroidSegment(val type: FindroidSegmentType, val startTicks: Long, val endTicks: Long)
 
 fun FindroidSegmentDto.toFindroidSegment(): FindroidSegment {

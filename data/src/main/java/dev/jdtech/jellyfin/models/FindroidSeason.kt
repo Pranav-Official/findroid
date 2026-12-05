@@ -1,11 +1,13 @@
 package dev.jdtech.jellyfin.models
 
+import androidx.compose.runtime.Immutable
 import dev.jdtech.jellyfin.database.ServerDatabaseDao
 import dev.jdtech.jellyfin.repository.JellyfinRepository
 import java.util.UUID
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.PlayAccess
 
+@Immutable
 data class FindroidSeason(
     override val id: UUID,
     override val name: String,

@@ -106,7 +106,7 @@ private fun SeasonScreenLayout(state: SeasonState, onAction: (SeasonAction) -> U
                 contentPadding = PaddingValues(bottom = paddingBottom),
                 verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacings.default),
             ) {
-                item {
+                item(key = "season_header", contentType = "header") {
                     ItemHeader(
                         item = season,
                         lazyListState = lazyListState,
@@ -169,7 +169,11 @@ private fun SeasonScreenLayout(state: SeasonState, onAction: (SeasonAction) -> U
                         canPlay = state.episodes.isNotEmpty(),
                     )
                 }
-                items(items = state.episodes, key = { episode -> episode.id }) { episode ->
+                items(
+                    items = state.episodes,
+                    key = { episode -> episode.id },
+                    contentType = { "episode" },
+                ) { episode ->
                     EpisodeCard(
                         episode = episode,
                         onClick = { onAction(SeasonAction.NavigateToItem(episode)) },

@@ -1,5 +1,6 @@
 package dev.jdtech.jellyfin.models
 
+import androidx.compose.runtime.Immutable
 import dev.jdtech.jellyfin.database.ServerDatabaseDao
 import dev.jdtech.jellyfin.repository.JellyfinRepository
 import java.time.LocalDateTime
@@ -7,6 +8,7 @@ import java.util.UUID
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.PlayAccess
 
+@Immutable
 data class FindroidMovie(
     override val id: UUID,
     override val name: String,
@@ -39,11 +41,27 @@ suspend fun BaseItemDto.toFindroidMovie(
     jellyfinRepository: JellyfinRepository,
     serverDatabase: ServerDatabaseDao? = null,
 ): FindroidMovie {
+    val localSources =
+        serverDatabase?.let { db ->
+            val sourceDtos = db.getSources(id)
+            val streamsBySourceId =
+                if (sourceDtos.isEmpty()) {
+                    emptyMap()
+                } else {
+                    db.getMediaStreamsBySourceIds(sourceDtos.map { it.id }).groupBy { it.sourceId }
+                }
+            sourceDtos.map { it.toFindroidSource(streamsBySourceId[it.id].orEmpty()) }
+        }.orEmpty()
+    return toFindroidMovie(jellyfinRepository, localSources)
+}
+
+suspend fun BaseItemDto.toFindroidMovie(
+    jellyfinRepository: JellyfinRepository,
+    localSources: List<FindroidSource>,
+): FindroidMovie {
     val sources = mutableListOf<FindroidSource>()
     sources.addAll(mediaSources?.map { it.toFindroidSource(jellyfinRepository, id) } ?: emptyList())
-    if (serverDatabase != null) {
-        sources.addAll(serverDatabase.getSources(id).map { it.toFindroidSource(serverDatabase) })
-    }
+    sources.addAll(localSources)
     return FindroidMovie(
         id = id,
         name = name.orEmpty(),
@@ -89,6 +107,14 @@ suspend fun FindroidMovieDto.toFindroidMovie(
             trickplayInfos[source.id] = it
         }
     }
+    return toFindroidMovie(userData, sources, trickplayInfos)
+}
+
+private fun FindroidMovieDto.toFindroidMovie(
+    userData: FindroidUserDataDto,
+    sources: List<FindroidSource>,
+    trickplayInfos: Map<String, FindroidTrickplayInfo>,
+): FindroidMovie {
     return FindroidMovie(
         id = id,
         name = name,
@@ -108,10 +134,63 @@ suspend fun FindroidMovieDto.toFindroidMovie(
         endDate = endDate,
         canDownload = false,
         canPlay = true,
-        sources = database.getSources(id).map { it.toFindroidSource(database) },
+        sources = sources,
         trailer = null,
         images = toLocalFindroidImages(itemId = id),
         chapters = chapters ?: emptyList(),
         trickplayInfo = trickplayInfos,
     )
+}
+
+/**
+ * Batched version of [FindroidMovieDto.toFindroidMovie]: loads user data, sources, media
+ * streams and trickplay infos for all [ids][FindroidMovieDto.id] with a constant number of
+ * queries instead of one round of queries per item.
+ */
+suspend fun List<FindroidMovieDto>.toFindroidMovies(
+    database: ServerDatabaseDao,
+    userId: UUID,
+): List<FindroidMovie> {
+    if (isEmpty()) return emptyList()
+    val ids = map { it.id }
+    val userDataByItemId =
+        database.getUserDataByItemIds(userId, ids).associateBy { it.itemId }.toMutableMap()
+    val sourceDtos = database.getSourcesByItemIds(ids)
+    val sourcesByItemId = sourceDtos.groupBy { it.itemId }
+    val streamsBySourceId =
+        if (sourceDtos.isEmpty()) {
+            emptyMap()
+        } else {
+            database.getMediaStreamsBySourceIds(sourceDtos.map { it.id }).groupBy { it.sourceId }
+        }
+    val trickplayBySourceId =
+        if (sourceDtos.isEmpty()) {
+            emptyMap()
+        } else {
+            database.getTrickplayInfos(sourceDtos.map { it.id }).associateBy { it.sourceId }
+        }
+    return map { dto ->
+        val userData =
+            userDataByItemId.getOrPut(dto.id) {
+                FindroidUserDataDto(
+                    userId = userId,
+                    itemId = dto.id,
+                    played = false,
+                    favorite = false,
+                    playbackPositionTicks = 0L,
+                )
+                    .also { database.insertUserData(it) }
+            }
+        val sources =
+            sourcesByItemId[dto.id].orEmpty().map {
+                it.toFindroidSource(streamsBySourceId[it.id].orEmpty())
+            }
+        val trickplayInfos = mutableMapOf<String, FindroidTrickplayInfo>()
+        for (source in sources) {
+            trickplayBySourceId[source.id]?.toFindroidTrickplayInfo()?.let {
+                trickplayInfos[source.id] = it
+            }
+        }
+        dto.toFindroidMovie(userData, sources, trickplayInfos)
+    }
 }

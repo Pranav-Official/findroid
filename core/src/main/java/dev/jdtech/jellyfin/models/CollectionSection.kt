@@ -1,3 +1,6 @@
 package dev.jdtech.jellyfin.models
 
-data class CollectionSection(val id: Int, val name: UiText, var items: List<FindroidItem>)
+import androidx.compose.runtime.Immutable
+
+@Immutable
+data class CollectionSection(val id: Int, val name: UiText, val items: List<FindroidItem>)

@@ -25,18 +25,16 @@ fun OverviewText(text: String, maxCollapsedLines: Int = Int.MAX_VALUE) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
             text = text,
-            modifier =
-                Modifier.then(
-                        if (showChevron)
-                            Modifier.clickable { isOverviewExpanded = !isOverviewExpanded }
-                        else Modifier,
-                    )
-                    .animateContentSize(),
+            modifier = Modifier.clickable(
+                enabled = showChevron,
+                onClick = { isOverviewExpanded = !isOverviewExpanded },
+            ).animateContentSize(),
             overflow = TextOverflow.Ellipsis,
             maxLines = if (isOverviewExpanded) Int.MAX_VALUE else maxCollapsedLines,
             onTextLayout = { textLayoutResult ->
                 if (!isOverviewExpanded) {
-                    showChevron = textLayoutResult.hasVisualOverflow
+                    val hasOverflow = textLayoutResult.hasVisualOverflow
+                    if (hasOverflow != showChevron) showChevron = hasOverflow
                 }
             },
             style = synopsisTextStyle,

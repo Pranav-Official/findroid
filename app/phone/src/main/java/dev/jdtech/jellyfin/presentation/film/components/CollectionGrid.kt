@@ -33,9 +33,14 @@ fun CollectionGrid(
         horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacings.default),
         verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacings.default),
     ) {
-        if (header != null) item(span = { GridItemSpan(maxLineSpan) }) { header() }
+        if (header != null)
+            item(
+                key = "collection_header",
+                contentType = "header",
+                span = { GridItemSpan(maxLineSpan) },
+            ) { header() }
         sections.forEach { section ->
-            stickyHeader {
+            stickyHeader(key = section.id, contentType = "section-header") {
                 Card {
                     Text(
                         text = section.name.asString(),
@@ -49,7 +54,11 @@ fun CollectionGrid(
                     )
                 }
             }
-            items(items = section.items, key = { it.id }) { item ->
+            items(
+                items = section.items,
+                key = { it.id },
+                contentType = { if (it is FindroidEpisode) "episode" else "item" },
+            ) { item ->
                 ItemCard(
                     item = item,
                     direction =

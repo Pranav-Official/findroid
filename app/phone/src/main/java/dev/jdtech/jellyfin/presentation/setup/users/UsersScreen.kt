@@ -126,7 +126,7 @@ private fun UsersScreenLayout(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxWidth().weight(1f),
                 ) {
-                    items(state.users) { user ->
+                    items(state.users, key = { it.id }, contentType = { "user" }) { user ->
                         UserItem(
                             name = user.name,
                             modifier = Modifier.fillMaxWidth(),
@@ -137,7 +137,11 @@ private fun UsersScreenLayout(
                             },
                         )
                     }
-                    items(state.publicUsers) { user ->
+                    items(
+                        state.publicUsers,
+                        key = { it.id },
+                        contentType = { "public-user" },
+                    ) { user ->
                         UserItem(
                             name = user.name,
                             modifier = Modifier.fillMaxWidth().alpha(0.7f),

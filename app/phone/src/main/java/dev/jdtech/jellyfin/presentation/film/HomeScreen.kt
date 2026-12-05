@@ -111,13 +111,26 @@ fun HomeScreen(
     HomeScreenLayout(
         state = state,
         personal = personal,
-        watchLater = watchLater.filter { it.id in personal.watchLater },
+        watchLater = remember(watchLater, personal.watchLater) {
+            val ids = personal.watchLater.toSet()
+            watchLater.filter { it.id in ids }
+        },
         watchLaterError = watchLaterError,
         onSaveRows = personalViewModel::saveRows,
         onConnectClick = onConnectClick,
         hasConnectDevices = hasConnectDevices,
-        onAction = { action ->
-            when (action) {
+        onAction = remember(
+            context,
+            onItemClick,
+            onLibraryClick,
+            onSearchClick,
+            onBrowseClick,
+            onSettingsClick,
+            onManageServers,
+            viewModel,
+        ) {
+            { action: HomeAction ->
+                when (action) {
                 is HomeAction.OnResumeClick -> {
                     val kind =
                         if (action.item is FindroidMovie) BaseItemKind.MOVIE
@@ -139,6 +152,7 @@ fun HomeScreen(
                 else -> Unit
             }
             viewModel.onAction(action)
+        }
         },
     )
 }
@@ -206,7 +220,14 @@ private fun HomeScreenLayout(
             picked.values.toList()
         }
     val featured = heroSlides.firstOrNull()
-    val discovery = suggestions.filterNot { s -> heroSlides.any { it.id == s.id } }
+    val heroIds = remember(heroSlides) { heroSlides.map { it.id }.toSet() }
+    val discovery = remember(suggestions, heroIds) { suggestions.filterNot { it.id in heroIds } }
+    val resumeSectionDropped =
+        remember(state.resumeSection) {
+            state.resumeSection?.homeSection?.let { section ->
+                section.copy(items = section.items.drop(1))
+            }
+        }
     val offline = LocalOfflineMode.current
 
     Column(
@@ -238,7 +259,7 @@ private fun HomeScreenLayout(
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
                 if (state.error != null) {
-                    item(key = "home_error") {
+                    item(key = "home_error", contentType = "error") {
                         ErrorCard(
                             onShowStacktrace = { showErrorDialog = true },
                             onRetryClick = { onAction(HomeAction.OnRetryClick) },
@@ -247,7 +268,7 @@ private fun HomeScreenLayout(
                     }
                 }
                 if (heroSlides.isNotEmpty()) {
-                    item(key = "featured") {
+                    item(key = "featured", contentType = "featured") {
                         HomeFeatureCarousel(
                             items = heroSlides,
                             onDetails = { onAction(HomeAction.OnItemClick(it)) },
@@ -265,7 +286,7 @@ private fun HomeScreenLayout(
                         state.views.isEmpty() &&
                         watchLater.isEmpty()
                 ) {
-                    item(key = "empty_home") {
+                    item(key = "empty_home", contentType = "empty") {
                         HomeEmpty(modifier = Modifier.padding(itemsPadding)) {
                             onAction(HomeAction.OnBrowseClick)
                         }
@@ -273,7 +294,7 @@ private fun HomeScreenLayout(
                 }
                 for (row in personal.rows) {
                     if (row == HomeRow.RECENTLY_ADDED) {
-                        items(state.views, key = { it.id }) { view ->
+                        items(state.views, key = { it.id }, contentType = { "view" }) { view ->
                             HomeView(
                                 view,
                                 itemsPadding,
@@ -286,18 +307,14 @@ private fun HomeScreenLayout(
                     val section =
                         when (row) {
                             HomeRow.CONTINUE_WATCHING ->
-                                state.resumeSection?.homeSection?.let { section ->
-                                    section.copy(items = section.items.drop(1)).takeIf {
-                                        it.items.isNotEmpty()
-                                    }
-                                }
+                                resumeSectionDropped?.takeIf { it.items.isNotEmpty() }
                             HomeRow.NEXT_UP -> state.nextUpSection?.homeSection
                             HomeRow.WATCH_LATER ->
                                 watchLater.takeIf { it.isNotEmpty() }?.let(::watchLaterSection)
                             HomeRow.RECENTLY_ADDED -> null
                         }
                     if (section != null) {
-                        item(key = section.id) {
+                        item(key = section.id, contentType = "section") {
                             HomeSection(
                                 section,
                                 itemsPadding,
@@ -309,7 +326,7 @@ private fun HomeScreenLayout(
                             )
                         }
                     } else if (row == HomeRow.WATCH_LATER && watchLaterError) {
-                        item(key = "watch_later_error") {
+                        item(key = "watch_later_error", contentType = "error") {
                             Text(
                                 stringResource(R.string.watch_later_load_error),
                                 Modifier.padding(itemsPadding),
@@ -318,7 +335,7 @@ private fun HomeScreenLayout(
                     }
                 }
                 if (suggestionsSection != null && discovery.isNotEmpty()) {
-                    item(key = "suggestions") {
+                    item(key = "suggestions", contentType = "section") {
                         HomeSection(
                             HomeShelf(
                                 suggestionsSection.id,

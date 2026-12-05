@@ -10,7 +10,11 @@ import dev.jdtech.jellyfin.api.JellyfinApi
 import dev.jdtech.jellyfin.database.ServerDatabaseDao
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import javax.inject.Singleton
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
 
 @Module
 @InstallIn(SingletonComponent::class)
@@ -30,22 +34,18 @@ object ApiModule {
                 socketTimeout = appPreferences.getValue(appPreferences.socketTimeout),
             )
 
-        val serverId = appPreferences.getValue(appPreferences.currentServer) ?: return jellyfinApi
-
-        // Temporary wrapped in runBlocking to support `database.getServerWithAddressAndUser`
-        // suspend function.
-        // TODO: move this logic somewhere else.
-        runBlocking {
-            val serverWithAddressAndUser =
-                database.getServerWithAddressAndUser(serverId) ?: return@runBlocking jellyfinApi
-            val serverAddress = serverWithAddressAndUser.address ?: return@runBlocking jellyfinApi
-            jellyfinApi.useServer(
-                serverWithAddressAndUser.server,
-                serverAddress.address,
-                serverWithAddressAndUser.user,
-            )
+        // Resolve the stored server/address/user off the main thread. Requests that race
+        // startup await this via JellyfinApi.awaitConfigured() on IO.
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            jellyfinApi.ensureConfigured(database, appPreferences)
         }
 
         return jellyfinApi
+    }
+
+    @Singleton
+    @Provides
+    fun provideOkHttpClient(): OkHttpClient {
+        return OkHttpClient.Builder().build()
     }
 }

@@ -23,6 +23,12 @@ import org.jellyfin.sdk.model.api.ItemFields
 import org.jellyfin.sdk.model.api.PublicSystemInfo
 import org.jellyfin.sdk.model.api.UserConfiguration
 
+/**
+ * One page of library items together with the absolute start index reported by the server
+ * and the total number of matching items.
+ */
+data class ItemsPage(val items: List<FindroidItem>, val startIndex: Int, val totalCount: Int)
+
 interface JellyfinRepository {
     suspend fun getPublicSystemInfo(): PublicSystemInfo
 
@@ -53,6 +59,25 @@ interface JellyfinRepository {
         startIndex: Int? = null,
         limit: Int? = null,
     ): List<FindroidItem>
+
+    /**
+     * Same as [getItems] but also returns the absolute [ItemsPage.startIndex] echoed by the
+     * server response so paging keys stay consistent when load sizes vary.
+     */
+    suspend fun getItemsPage(
+        parentId: UUID? = null,
+        includeTypes: List<BaseItemKind>? = null,
+        recursive: Boolean = false,
+        sortBy: SortBy = SortBy.defaultValue,
+        sortOrder: SortOrder = SortOrder.ASCENDING,
+        startIndex: Int? = null,
+        limit: Int? = null,
+    ): ItemsPage {
+        val items =
+            getItems(parentId, includeTypes, recursive, sortBy, sortOrder, startIndex, limit)
+        val start = startIndex ?: 0
+        return ItemsPage(items, start, start + items.size)
+    }
 
     suspend fun getItemsPaging(
         parentId: UUID? = null,

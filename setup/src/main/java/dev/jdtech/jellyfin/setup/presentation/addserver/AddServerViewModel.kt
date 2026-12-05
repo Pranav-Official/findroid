@@ -12,11 +12,15 @@ import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.setup.domain.SetupRepository
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.milliseconds
 
 @HiltViewModel
 class AddServerViewModel
@@ -32,17 +36,20 @@ constructor(private val repository: SetupRepository, private val appPreferences:
     fun discoverServers() {
         viewModelScope.launch {
             val discoveredServers = mutableListOf<DiscoveredServer>()
-            val serversDiscovery = repository.discoverServers()
-            serversDiscovery.collect { serverDiscoveryInfo ->
-                discoveredServers.add(
-                    DiscoveredServer(
-                        serverDiscoveryInfo.id,
-                        serverDiscoveryInfo.name,
-                        serverDiscoveryInfo.address,
-                    ),
-                )
-                _state.emit(_state.value.copy(discoveredServers = discoveredServers))
-            }
+            repository
+                .discoverServers()
+                .flowOn(Dispatchers.IO)
+                .debounce(200.milliseconds)
+                .collect { serverDiscoveryInfo ->
+                    discoveredServers.add(
+                        DiscoveredServer(
+                            serverDiscoveryInfo.id,
+                            serverDiscoveryInfo.name,
+                            serverDiscoveryInfo.address,
+                        ),
+                    )
+                    _state.emit(_state.value.copy(discoveredServers = discoveredServers.toList()))
+                }
         }
     }
 

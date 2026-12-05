@@ -8,12 +8,12 @@ import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import dev.jdtech.jellyfin.api.JellyfinApi
 import dev.jdtech.jellyfin.database.ServerDatabaseDao
-import dev.jdtech.jellyfin.models.FindroidItem
+import dev.jdtech.jellyfin.models.FindroidUserDataDto
 import dev.jdtech.jellyfin.models.User
-import dev.jdtech.jellyfin.models.toFindroidEpisode
-import dev.jdtech.jellyfin.models.toFindroidMovie
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
+import kotlinx.coroutines.CancellationException
 import org.jellyfin.sdk.model.api.UpdateUserItemDataDto
+import timber.log.Timber
 
 @HiltWorker
 class SyncWorker
@@ -26,6 +26,11 @@ constructor(
 ) : CoroutineWorker(context, workerParams) {
 
     override suspend fun doWork(): Result {
+        var needsRetry = false
+
+        // A dedicated API instance: the worker walks every server/user, so it must not
+        // reconfigure the app's singleton client. It shares the process-wide OkHttp base
+        // client (connection pool + HTTP cache), so no extra TLS handshakes are paid.
         val jellyfinApi =
             JellyfinApi(
                 androidContext = context.applicationContext,
@@ -49,45 +54,43 @@ constructor(
                     serverAddress.address,
                     user,
                 )
-                val movies =
-                    database.getMoviesByServerId(server.id).map {
-                        it.toFindroidMovie(database, user.id)
+                // Only the rows actually marked for sync are loaded; no full-table hydration.
+                val pending = database.getPendingUserData(user.id)
+                for (userData in pending) {
+                    if (!syncUserData(jellyfinApi, user, userData)) {
+                        needsRetry = true
                     }
-                val episodes =
-                    database.getEpisodesByServerId(server.id).map {
-                        it.toFindroidEpisode(database, user.id)
-                    }
-
-                syncUserData(jellyfinApi, user, movies)
-                syncUserData(jellyfinApi, user, episodes)
+                }
             }
         }
 
-        return Result.success()
+        return if (needsRetry) Result.retry() else Result.success()
     }
 
     private suspend fun syncUserData(
         jellyfinApi: JellyfinApi,
         user: User,
-        items: List<FindroidItem>,
-    ) {
-        for (item in items) {
-            val userData = database.getUserDataToBeSynced(user.id, item.id) ?: continue
+        userData: FindroidUserDataDto,
+    ): Boolean {
+        return try {
+            jellyfinApi.userDataApi.updateItemUserData(
+                itemId = userData.itemId,
+                userId = user.id,
+                data =
+                    UpdateUserItemDataDto(
+                        playbackPositionTicks = userData.playbackPositionTicks,
+                        isFavorite = userData.favorite,
+                        played = userData.played,
+                    ),
+            )
 
-            try {
-                jellyfinApi.userDataApi.updateItemUserData(
-                    itemId = item.id,
-                    userId = user.id,
-                    data =
-                        UpdateUserItemDataDto(
-                            playbackPositionTicks = userData.playbackPositionTicks,
-                            isFavorite = userData.favorite,
-                            played = userData.played,
-                        ),
-                )
-
-                database.setUserDataToBeSynced(user.id, item.id, false)
-            } catch (_: Exception) {}
+            database.setUserDataToBeSynced(user.id, userData.itemId, false)
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Timber.e(e, "Failed to sync user data for item ${userData.itemId}")
+            false
         }
     }
 }

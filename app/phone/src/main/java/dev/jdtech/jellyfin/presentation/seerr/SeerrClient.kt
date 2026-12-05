@@ -126,25 +126,28 @@ constructor(@ApplicationContext context: Context, private val jellyfin: Jellyfin
             .followSslRedirects(false)
             .build()
 
-    fun saved(profile: String): SeerrConnection? = runCatching {
-        val json = JSONObject(preferences.getString(profile, null) ?: return null)
-        val cookies = json.getJSONObject("cookies")
-        SeerrConnection(
-            json.getString("address"),
-            json.getString("name"),
-            json.getInt("id"),
-            json.getBoolean("partial"),
-            json.optBoolean("specials"),
-            cookies
-                .keys()
-                .asSequence()
-                .filter { it in allowedCookies }
-                .associateWith(cookies::getString),
-            json.optBoolean("followJellyfin"),
-            json.optInt("port", 5055),
-        )
-    }
-        .getOrNull()
+    suspend fun saved(profile: String): SeerrConnection? =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                    val json = JSONObject(preferences.getString(profile, null) ?: return@runCatching null)
+                    val cookies = json.getJSONObject("cookies")
+                    SeerrConnection(
+                        json.getString("address"),
+                        json.getString("name"),
+                        json.getInt("id"),
+                        json.getBoolean("partial"),
+                        json.optBoolean("specials"),
+                        cookies
+                            .keys()
+                            .asSequence()
+                            .filter { it in allowedCookies }
+                            .associateWith(cookies::getString),
+                        json.optBoolean("followJellyfin"),
+                        json.optInt("port", 5055),
+                    )
+                }
+                .getOrNull()
+        }
 
     suspend fun connect(
         profile: String,
@@ -227,7 +230,7 @@ constructor(@ApplicationContext context: Context, private val jellyfin: Jellyfin
     fun endpoint(connection: SeerrConnection): String =
         if (connection.followJellyfin) jellyfinAddress(connection.port) else connection.address
 
-    fun configure(
+    suspend fun configure(
         profile: String,
         followJellyfin: Boolean,
         port: Int,
@@ -257,11 +260,11 @@ constructor(@ApplicationContext context: Context, private val jellyfin: Jellyfin
         return next
     }
 
-    fun importConnection(profile: String, connection: SeerrConnection) {
+    suspend fun importConnection(profile: String, connection: SeerrConnection) {
         save(profile, connection)
     }
 
-    private fun save(profile: String, connection: SeerrConnection) {
+    private suspend fun save(profile: String, connection: SeerrConnection) {
         saved(profile)?.let(reads::clear)
         preferences
             .edit()
@@ -610,7 +613,7 @@ constructor(@ApplicationContext context: Context, private val jellyfin: Jellyfin
                     execute(request, timeout * 1_000L, signingIn, collect)
                 }
             }
-        return decodeResponse(raw, decode)
+        return withContext(Dispatchers.Default) { decodeResponse(raw, decode) }
     }
 
     private suspend fun readWithRetry(request: Request, route: String): String {

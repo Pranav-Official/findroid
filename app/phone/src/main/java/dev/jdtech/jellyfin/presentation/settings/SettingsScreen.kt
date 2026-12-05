@@ -36,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -275,7 +276,7 @@ private fun SettingsScreenLayout(
                     )
                 }
             }
-            items(state.preferenceGroups) { group ->
+            items(state.preferenceGroups, key = { it.hashCode() }, contentType = { "group" }) { group ->
                 SettingsGroupCard(
                     group = group,
                     onAction = onAction,

@@ -69,7 +69,8 @@ constructor(
                     job?.cancel()
                     detailHistory.clear()
                     profile = key
-                    _state.value = SeerrState(ready = true, connection = key?.let(client::saved))
+                    val connection = if (key != null) client.saved(key) else null
+                    _state.value = SeerrState(ready = true, connection = connection)
                     load()
                 }
         }
@@ -190,7 +191,7 @@ constructor(
                 nextPage++
                 _state.update {
                     it.copy(
-                        titles = (it.titles + page.results).distinctBy(SeerrTitle::key),
+                        titles = (it.titles + page.results).distinctBy { title -> Pair(title.kind, title.id) },
                         more = page.more,
                     )
                 }

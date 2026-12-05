@@ -38,7 +38,7 @@ import dev.jdtech.jellyfin.models.User
             FindroidTrickplayInfoDto::class,
             FindroidSegmentDto::class,
         ],
-    version = 9,
+    version = 10,
     autoMigrations =
         [
             AutoMigration(from = 2, to = 3),
@@ -83,5 +83,25 @@ val MIGRATION_6_7 =
             connection.execSQL(
                 "CREATE TABLE segments (`itemId` TEXT NOT NULL, `type` TEXT NOT NULL, `startTicks` INTEGER NOT NULL, `endTicks` INTEGER NOT NULL, PRIMARY KEY(`itemId`, `type`), FOREIGN KEY(`itemId`) REFERENCES `episodes`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
             )
+        }
+    }
+
+val MIGRATION_9_10 =
+    object : Migration(startVersion = 9, endVersion = 10) {
+        override suspend fun migrate(connection: SQLiteConnection) {
+            connection.execSQL("CREATE INDEX IF NOT EXISTS `index_sources_itemId` ON `sources` (`itemId`)")
+            connection.execSQL("CREATE INDEX IF NOT EXISTS `index_sources_downloadId` ON `sources` (`downloadId`)")
+            connection.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_mediastreams_sourceId` ON `mediastreams` (`sourceId`)",
+            )
+            connection.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_mediastreams_downloadId` ON `mediastreams` (`downloadId`)",
+            )
+            connection.execSQL("CREATE INDEX IF NOT EXISTS `index_movies_serverId` ON `movies` (`serverId`)")
+            connection.execSQL("CREATE INDEX IF NOT EXISTS `index_shows_serverId` ON `shows` (`serverId`)")
+            connection.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_episodes_serverId` ON `episodes` (`serverId`)",
+            )
+            connection.execSQL("CREATE INDEX IF NOT EXISTS `index_userdata_itemId` ON `userdata` (`itemId`)")
         }
     }

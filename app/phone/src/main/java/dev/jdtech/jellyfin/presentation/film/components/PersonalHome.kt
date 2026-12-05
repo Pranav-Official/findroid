@@ -143,6 +143,15 @@ internal fun HomeFeature(
     BoxWithConstraints(modifier.fillMaxWidth()) {
         val heroHeight = if (maxWidth > 600.dp) 388.dp else 296.dp
         val heroShape = RoundedCornerShape(20.dp)
+        val scrim =
+            remember(bgColor) {
+                Brush.verticalGradient(
+                    0f to bgColor.copy(alpha = 0.06f),
+                    0.38f to bgColor.copy(alpha = 0.26f),
+                    0.74f to bgColor.copy(alpha = 0.88f),
+                    1f to bgColor,
+                )
+            }
         Box(
             modifier =
                 Modifier.fillMaxWidth()
@@ -157,14 +166,7 @@ internal fun HomeFeature(
             )
             Box(
                 Modifier.matchParentSize()
-                    .background(
-                        Brush.verticalGradient(
-                            0f to bgColor.copy(alpha = 0.06f),
-                            0.38f to bgColor.copy(alpha = 0.26f),
-                            0.74f to bgColor.copy(alpha = 0.88f),
-                            1f to bgColor,
-                        ),
-                    ),
+                    .background(scrim),
             )
             Column(
                 modifier =

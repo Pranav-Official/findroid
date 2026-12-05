@@ -35,7 +35,11 @@ fun ActorsRow(
         contentPadding = contentPadding,
         horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacings.medium),
     ) {
-        items(items = actors, key = { person -> "${person.id}:${person.role}" }) { person ->
+        items(
+            items = actors,
+            key = { person -> Pair(person.id, person.role) },
+            contentType = { "person" },
+        ) { person ->
             PersonItem(person = person, onClick = { onActorClick(person.id) })
         }
     }

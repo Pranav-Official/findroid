@@ -27,6 +27,9 @@ import dev.jdtech.jellyfin.work.MpvCleanupWorker
 import dev.jdtech.jellyfin.work.SyncWorker
 import javax.inject.Inject
 import kotlin.time.ExperimentalTime
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import okio.Path.Companion.toOkioPath
 import timber.log.Timber
 
@@ -61,10 +64,12 @@ class BaseApplication : Application(), Configuration.Provider, SingletonImageLoa
 
         val workManager = WorkManager.getInstance(applicationContext)
 
-        scheduleUserDataSync(workManager)
+        CoroutineScope(Dispatchers.IO).launch {
+            scheduleUserDataSync(workManager)
 
-        if (!appPreferences.getValue(appPreferences.mpvMigrated)) {
-            scheduleMpvCleanup(workManager)
+            if (!appPreferences.getValue(appPreferences.mpvMigrated)) {
+                scheduleMpvCleanup(workManager)
+            }
         }
     }
 

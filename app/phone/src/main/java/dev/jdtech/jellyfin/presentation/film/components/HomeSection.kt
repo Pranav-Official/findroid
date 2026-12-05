@@ -42,7 +42,7 @@ fun HomeSection(
             contentPadding = itemsPadding,
             horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacings.default),
         ) {
-            items(section.items, key = { it.id }) { item ->
+            items(section.items, key = { it.id }, contentType = { "item" }) { item ->
                 ItemCard(
                     item = item,
                     direction = direction,

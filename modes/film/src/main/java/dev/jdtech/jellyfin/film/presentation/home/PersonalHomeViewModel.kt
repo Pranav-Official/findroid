@@ -8,11 +8,13 @@ import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import dev.jdtech.jellyfin.settings.domain.models.Preference
 import java.util.UUID
 import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
@@ -37,6 +39,8 @@ constructor(
     private val preferences: AppPreferences,
     database: ServerDatabaseDao,
 ) : ViewModel() {
+    private val homeRowByName: Map<String, HomeRow> = HomeRow.entries.associateBy { it.name }
+
     val state =
         preferences
             .observe(preferences.currentServer)
@@ -56,7 +60,7 @@ constructor(
                     ) { saved, order ->
                         val ordered =
                             order.split(',').mapNotNull { name ->
-                                HomeRow.entries.firstOrNull { it.name == name }
+                                homeRowByName[name]
                             }
                         PersonalHomeState(
                             profile,
@@ -64,6 +68,7 @@ constructor(
                             (ordered + HomeRow.entries).distinct(),
                         )
                     }
+                        .flowOn(Dispatchers.Default)
             }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PersonalHomeState())
 
@@ -80,7 +85,12 @@ constructor(
     }
 
     private fun parseIds(value: String) =
-        value.split(',').mapNotNull { runCatching { UUID.fromString(it) }.getOrNull() }
+        value
+            .split(',')
+            .mapNotNull { token ->
+                if (token.length != 36) null
+                else runCatching { UUID.fromString(token) }.getOrNull()
+            }
 
     private fun watchLater(profile: String) = Preference("watch_later/$profile", "")
 

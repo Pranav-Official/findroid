@@ -14,6 +14,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -31,14 +32,15 @@ import dev.jdtech.jellyfin.presentation.theme.spacings
 @Composable
 fun EpisodeCard(episode: FindroidEpisode, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val runtimeMinutes = (episode.runtimeTicks / 600_000_000L).toInt()
+    val episodeLabel = stringResource(CoreR.string.episode_number, episode.indexNumber)
+    val runtimeText =
+        runtimeMinutes
+            .takeIf { it > 0 }
+            ?.let { stringResource(CoreR.string.runtime_minutes, it) }
     val meta =
-        listOfNotNull(
-                stringResource(CoreR.string.episode_number, episode.indexNumber),
-                runtimeMinutes
-                    .takeIf { it > 0 }
-                    ?.let { stringResource(CoreR.string.runtime_minutes, it) },
-            )
-            .joinToString(" · ")
+        remember(episodeLabel, runtimeText) {
+            listOfNotNull(episodeLabel, runtimeText).joinToString(" · ")
+        }
 
     Surface(
         onClick = onClick,

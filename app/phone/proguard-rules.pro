@@ -20,8 +20,13 @@
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
 
-# Keep class names of all classes for easy debugging (and fix navigation route checking)
--keepnames class dev.jdtech.jellyfin.** { *; }
+# R8 is free to rename/obfuscate app classes: navigation uses Nav3 `NavKey`
+# objects with compile-time `kotlinx.serialization` serializers
+# (`NavigationRoutes.kt`, `NavKeySerializer`), never reflection
+# (`simpleName`/`qualifiedName`/`Class.forName`/declared-member lookups appear
+# nowhere in any `src/` tree), so no app class name needs keeping.
+# kotlinx.serialization needs its runtime annotations visible to R8:
+-keepattributes RuntimeVisibleAnnotations,AnnotationDefault
 
 # These classes are from okhttp and are not used in Android
 -dontwarn org.bouncycastle.jsse.BCSSLSocket

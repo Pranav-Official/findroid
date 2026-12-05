@@ -76,8 +76,8 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
-import coil3.request.allowHardware
 import coil3.request.crossfade
+import coil3.request.ImageRequest
 import dev.jdtech.jellyfin.R
 import dev.jdtech.jellyfin.core.R as CoreR
 import dev.jdtech.jellyfin.presentation.theme.ProjectorCoral
@@ -87,6 +87,9 @@ import dev.jdtech.jellyfin.presentation.theme.ProjectorLime
 import dev.jdtech.jellyfin.presentation.theme.synopsisTextStyle
 import java.io.IOException
 import kotlinx.coroutines.flow.first
+
+private val SeerrArtPlaceholder =
+    Brush.linearGradient(listOf(Color(0xFF342544), Color(0xFF1E233A)))
 
 @Composable
 internal fun SeerrScreen(
@@ -204,7 +207,11 @@ internal fun SeerrScreen(
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
+                    item(
+                        key = "seerr_feeds",
+                        contentType = "header",
+                        span = { GridItemSpan(maxLineSpan) },
+                    ) {
                         Row(
                             Modifier.horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -243,6 +250,7 @@ internal fun SeerrScreen(
                         items(
                             state.requests,
                             key = { it.id },
+                            contentType = { "seerr-request" },
                             span = { GridItemSpan(maxLineSpan) },
                         ) { request ->
                             val approved = request.status in listOf(2, 5)
@@ -312,7 +320,11 @@ internal fun SeerrScreen(
                             }
                         }
                     } else {
-                        items(state.titles, key = SeerrTitle::key) { title ->
+                        items(
+                            state.titles,
+                            key = { Pair(it.kind, it.id) },
+                            contentType = { "seerr-title" },
+                        ) { title ->
                             Column(
                                 modifier =
                                     Modifier.clip(RoundedCornerShape(14.dp)).clickable(
@@ -383,7 +395,11 @@ internal fun SeerrScreen(
                             }
                         }
                     }
-                    item(span = { GridItemSpan(maxLineSpan) }) {
+                    item(
+                        key = "seerr_footer",
+                        contentType = "footer",
+                        span = { GridItemSpan(maxLineSpan) },
+                    ) {
                         when {
                             state.busy -> SeerrProgress()
                             state.error.isNotEmpty() ->
@@ -627,6 +643,12 @@ internal fun SeerrDetails(
         title.seasons.filter { it.number in state.selectedSeasons }.map { seasonName(it.number) }
     val surface = MaterialTheme.colorScheme.surface
     val detailScroll = remember(title.key) { androidx.compose.foundation.ScrollState(0) }
+    val detailScrim =
+        remember(surface) {
+            Brush.verticalGradient(
+                listOf(ProjectorInk.copy(alpha = 0.25f), Color.Transparent, surface),
+            )
+        }
     Column(Modifier.fillMaxSize().verticalScroll(detailScroll)) {
         SeerrArt(
             title.backdrop ?: title.poster,
@@ -635,15 +657,7 @@ internal fun SeerrDetails(
         ) {
             Box(
                 Modifier.matchParentSize()
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(
-                                ProjectorInk.copy(alpha = 0.25f),
-                                Color.Transparent,
-                                surface,
-                            ),
-                        ),
-                    ),
+                    .background(detailScrim),
             )
             Surface(
                 onClick = viewModel::closeTitle,
@@ -888,7 +902,12 @@ internal fun SeerrArt(
 ) {
     var failed by remember(source, fallback) { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
-    Box(modifier.background(Brush.linearGradient(listOf(Color(0xFF342544), Color(0xFF1E233A))))) {
+    val data = if (failed) fallback else source
+    val request =
+        remember(context, data) {
+            ImageRequest.Builder(context).data(data).crossfade(false).build()
+        }
+    Box(modifier.background(SeerrArtPlaceholder)) {
         Icon(
             painterResource(R.drawable.ic_studio_compass),
             null,
@@ -896,12 +915,7 @@ internal fun SeerrArt(
             tint = ProjectorLime.copy(alpha = 0.44f),
         )
         AsyncImage(
-            coil3.request.ImageRequest.Builder(context)
-                .data(if (failed) fallback else source)
-                .size(1280)
-                .allowHardware(false)
-                .crossfade(false)
-                .build(),
+            request,
             onError = { if (fallback != null && !failed) failed = true },
             contentDescription = null,
             modifier = Modifier.matchParentSize(),

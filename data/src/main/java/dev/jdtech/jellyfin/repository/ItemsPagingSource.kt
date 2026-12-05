@@ -23,8 +23,8 @@ class ItemsPagingSource(
         Timber.d("Retrieving position: $position")
 
         return try {
-            val items =
-                jellyfinRepository.getItems(
+            val page =
+                jellyfinRepository.getItemsPage(
                     parentId = parentId,
                     includeTypes = includeTypes,
                     recursive = recursive,
@@ -34,9 +34,17 @@ class ItemsPagingSource(
                     limit = params.loadSize,
                 )
             LoadResult.Page(
-                data = items,
-                prevKey = if (position == 0) null else position - params.loadSize,
-                nextKey = if (items.isEmpty()) null else position + params.loadSize,
+                data = page.items,
+                prevKey = if (page.startIndex <= 0) null else (page.startIndex - params.loadSize).coerceAtLeast(0),
+                nextKey =
+                    if (
+                        page.items.isEmpty() ||
+                            page.startIndex + page.items.size >= page.totalCount
+                    ) {
+                        null
+                    } else {
+                        page.startIndex + page.items.size
+                    },
             )
         } catch (e: Exception) {
             LoadResult.Error(e)
@@ -44,6 +52,11 @@ class ItemsPagingSource(
     }
 
     override fun getRefreshKey(state: PagingState<Int, FindroidItem>): Int {
-        return 0
+        return state.anchorPosition?.let { anchorPosition ->
+            state.closestPageToPosition(anchorPosition)?.let { page ->
+                page.prevKey?.plus(state.config.pageSize)
+                    ?: page.nextKey?.minus(state.config.pageSize)
+            }
+        } ?: 0
     }
 }

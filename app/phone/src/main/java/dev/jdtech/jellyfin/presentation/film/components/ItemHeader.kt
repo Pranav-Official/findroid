@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -92,23 +93,26 @@ private fun ItemHeaderBase(
 
     Box(modifier = Modifier.fillMaxWidth().heightIn(min = 310.dp).clipToBounds()) {
         backdropImage()
-        Canvas(modifier = Modifier.matchParentSize()) {
-            drawRect(Color.Black.copy(alpha = 0.08f))
-            drawRect(
+        val topGradient =
+            remember(backgroundColor) {
                 Brush.verticalGradient(
                     0f to backgroundColor.copy(alpha = 0.56f),
                     0.26f to Color.Transparent,
-                ),
-            )
-            drawRect(
-                brush =
-                    Brush.verticalGradient(
-                        0f to Color.Transparent,
-                        0.36f to Color.Transparent,
-                        0.74f to backgroundColor.copy(alpha = 0.82f),
-                        1f to backgroundColor,
-                    ),
-            )
+                )
+            }
+        val bottomGradient =
+            remember(backgroundColor) {
+                Brush.verticalGradient(
+                    0f to Color.Transparent,
+                    0.36f to Color.Transparent,
+                    0.74f to backgroundColor.copy(alpha = 0.82f),
+                    1f to backgroundColor,
+                )
+            }
+        Canvas(modifier = Modifier.matchParentSize()) {
+            drawRect(Color.Black.copy(alpha = 0.08f))
+            drawRect(topGradient)
+            drawRect(brush = bottomGradient)
         }
         content()
         if (showLogo) {

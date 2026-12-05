@@ -1,5 +1,6 @@
 package dev.jdtech.jellyfin.models
 
+import androidx.compose.runtime.Immutable
 import dev.jdtech.jellyfin.database.ServerDatabaseDao
 import dev.jdtech.jellyfin.repository.JellyfinRepository
 import java.io.File
@@ -7,6 +8,7 @@ import java.util.UUID
 import org.jellyfin.sdk.model.api.MediaProtocol
 import org.jellyfin.sdk.model.api.MediaSourceInfo
 
+@Immutable
 data class FindroidSource(
     val id: String,
     val name: String,
@@ -49,14 +51,19 @@ suspend fun MediaSourceInfo.toFindroidSource(
 suspend fun FindroidSourceDto.toFindroidSource(
     serverDatabaseDao: ServerDatabaseDao,
 ): FindroidSource {
+    return toFindroidSource(serverDatabaseDao.getMediaStreamsBySourceId(id))
+}
+
+fun FindroidSourceDto.toFindroidSource(
+    mediaStreams: List<FindroidMediaStreamDto>,
+): FindroidSource {
     return FindroidSource(
         id = id,
         name = name,
         type = type,
         path = path,
         size = File(path).length(),
-        mediaStreams =
-            serverDatabaseDao.getMediaStreamsBySourceId(id).map { it.toFindroidMediaStream() },
+        mediaStreams = mediaStreams.map { it.toFindroidMediaStream() },
         downloadId = downloadId,
     )
 }

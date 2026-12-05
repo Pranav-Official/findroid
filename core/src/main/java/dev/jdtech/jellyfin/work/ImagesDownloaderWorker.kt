@@ -23,6 +23,7 @@ constructor(
     @Assisted private val appContext: Context,
     @Assisted private val params: WorkerParameters,
     private val repository: JellyfinRepository,
+    private val okHttpClient: OkHttpClient,
 ) : CoroutineWorker(appContext, params) {
     override suspend fun doWork(): Result {
         val itemId = UUID.fromString(params.inputData.getString(KEY_ITEM_ID))
@@ -41,7 +42,6 @@ constructor(
             // Do not download images if they are already present
             if (baseDir.exists()) return@withContext
 
-            val client = OkHttpClient()
             val uris = mapOf("primary" to item.images.primary, "backdrop" to item.images.backdrop)
 
             try {
@@ -58,24 +58,21 @@ constructor(
 
                 val request = Request.Builder().url(uri.toString()).build()
 
-                val imageBytes =
-                    try {
-                        client.newCall(request).execute().use { response ->
-                            if (!response.isSuccessful) {
-                                Timber.e("Failed to download image: ${response.code}")
-                                continue
-                            }
-
-                            response.body.bytes()
-                        }
-                    } catch (e: IOException) {
-                        Timber.e(e)
-                        continue
-                    }
-
                 try {
-                    val file = File(appContext.filesDir, "$basePath/$name")
-                    file.writeBytes(imageBytes)
+                    okHttpClient.newCall(request).execute().use { response ->
+                        if (!response.isSuccessful) {
+                            Timber.e("Failed to download image: ${response.code}")
+                            return@use
+                        }
+
+                        val body = response.body ?: return@use
+                        val file = File(appContext.filesDir, "$basePath/$name")
+                        body.byteStream().use { input ->
+                            file.outputStream().use { output ->
+                                input.copyTo(output)
+                            }
+                        }
+                    }
                 } catch (e: IOException) {
                     Timber.e(e)
                 }

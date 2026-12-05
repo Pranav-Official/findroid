@@ -15,10 +15,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -36,6 +38,10 @@ import dev.jdtech.jellyfin.models.FindroidShow
 import dev.jdtech.jellyfin.models.isDownloaded
 import dev.jdtech.jellyfin.presentation.theme.FindroidTheme
 import dev.jdtech.jellyfin.presentation.theme.spacings
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun ItemButtonsBar(
@@ -53,6 +59,7 @@ fun ItemButtonsBar(
     showWatchLater: Boolean = false,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     val trailerUri =
         when (item) {
@@ -70,7 +77,34 @@ fun ItemButtonsBar(
     var deleteDownloadDialogOpen by remember { mutableStateOf(false) }
 
     var selectedStorageIndex by remember { mutableIntStateOf(0) }
-    var storageLocations = remember { context.getExternalFilesDirs(null) }
+    var storageLocations by remember { mutableStateOf(emptyArray<File>()) }
+    var storageLabels by remember { mutableStateOf(emptyList<String>()) }
+
+    LaunchedEffect(Unit) {
+        storageLocations =
+            withContext(Dispatchers.IO) { context.getExternalFilesDirs(null) ?: emptyArray() }
+    }
+    LaunchedEffect(storageSelectionDialogOpen, storageLocations) {
+        if (storageSelectionDialogOpen) {
+            storageLabels =
+                withContext(Dispatchers.IO) {
+                    storageLocations.map { dir ->
+                        val locationStringRes =
+                            if (Environment.isExternalStorageRemovable(dir)) CoreR.string.external
+                            else CoreR.string.internal
+                        val locationString = context.getString(locationStringRes)
+
+                        val stat = StatFs(dir.path)
+                        val availableMegaBytes = stat.availableBytes.div(1000000)
+                        context.getString(
+                            CoreR.string.storage_name,
+                            locationString,
+                            availableMegaBytes,
+                        )
+                    }
+                }
+        }
+    }
 
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -131,12 +165,18 @@ fun ItemButtonsBar(
                         CoreR.drawable.ic_download,
                         stringResource(CoreR.string.download_button_description),
                         onClick = {
-                            storageLocations = context.getExternalFilesDirs(null)
-                            if (storageLocations.size > 1) {
-                                storageSelectionDialogOpen = true
-                            } else {
-                                selectedStorageIndex = 0
-                                onDownloadClick(selectedStorageIndex)
+                            scope.launch {
+                                val fresh =
+                                    withContext(Dispatchers.IO) {
+                                        context.getExternalFilesDirs(null) ?: emptyArray()
+                                    }
+                                storageLocations = fresh
+                                if (fresh.size > 1) {
+                                    storageSelectionDialogOpen = true
+                                } else {
+                                    selectedStorageIndex = 0
+                                    onDownloadClick(selectedStorageIndex)
+                                }
                             }
                         },
                     )
@@ -157,20 +197,8 @@ fun ItemButtonsBar(
         }
     }
     if (storageSelectionDialogOpen) {
-        val locations = remember {
-            storageLocations.map { dir ->
-                val locationStringRes =
-                    if (Environment.isExternalStorageRemovable(dir)) CoreR.string.external
-                    else CoreR.string.internal
-                val locationString = context.getString(locationStringRes)
-
-                val stat = StatFs(dir.path)
-                val availableMegaBytes = stat.availableBytes.div(1000000)
-                context.getString(CoreR.string.storage_name, locationString, availableMegaBytes)
-            }
-        }
         StorageSelectionDialog(
-            storageLocations = locations,
+            storageLocations = storageLabels,
             onSelect = { storageIndex ->
                 selectedStorageIndex = storageIndex
                 onDownloadClick(selectedStorageIndex)

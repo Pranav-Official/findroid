@@ -178,7 +178,11 @@ private fun ServersScreenLayout(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxWidth().weight(1f),
                 ) {
-                    items(state.servers) { server ->
+                    items(
+                        state.servers,
+                        key = { it.server.id },
+                        contentType = { "server" },
+                    ) { server ->
                         ServerItem(
                             name = server.server.name,
                             address = server.mainAddress?.address.orEmpty(),

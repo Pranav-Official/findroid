@@ -26,13 +26,18 @@ import dev.jdtech.jellyfin.models.SortOrder
 import dev.jdtech.jellyfin.models.toFindroidBoxSet
 import dev.jdtech.jellyfin.models.toFindroidCollection
 import dev.jdtech.jellyfin.models.toFindroidEpisode
+import dev.jdtech.jellyfin.models.toFindroidEpisodes
 import dev.jdtech.jellyfin.models.toFindroidImages
 import dev.jdtech.jellyfin.models.toFindroidItem
+import dev.jdtech.jellyfin.models.toFindroidItems
 import dev.jdtech.jellyfin.models.toFindroidMovie
+import dev.jdtech.jellyfin.models.toFindroidMovies
 import dev.jdtech.jellyfin.models.toFindroidPerson
 import dev.jdtech.jellyfin.models.toFindroidSeason
 import dev.jdtech.jellyfin.models.toFindroidSegment
+import dev.jdtech.jellyfin.models.toFindroidSegmentsDto
 import dev.jdtech.jellyfin.models.toFindroidShow
+import dev.jdtech.jellyfin.models.toFindroidShows
 import dev.jdtech.jellyfin.models.toFindroidSource
 import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import java.io.File
@@ -83,16 +88,23 @@ class JellyfinRepositoryImpl(
     private val database: ServerDatabaseDao,
     private val appPreferences: AppPreferences,
 ) : JellyfinRepository {
+    private suspend fun ensureApi() = jellyfinApi.awaitConfigured()
+
     override suspend fun getPublicSystemInfo(): PublicSystemInfo =
-        withContext(Dispatchers.IO) { jellyfinApi.systemApi.getPublicSystemInfo().content }
+        withContext(Dispatchers.IO) {
+            ensureApi()
+            jellyfinApi.systemApi.getPublicSystemInfo().content
+        }
 
     override suspend fun getUserViews(): List<BaseItemDto> =
         withContext(Dispatchers.IO) {
+            ensureApi()
             jellyfinApi.userViewApi.getUserViews(jellyfinApi.userId!!).content.items
         }
 
     override suspend fun getEpisode(itemId: UUID): FindroidEpisode =
         withContext(Dispatchers.IO) {
+            ensureApi()
             jellyfinApi.libraryApi
                 .getItem(itemId, jellyfinApi.userId!!)
                 .content
@@ -101,6 +113,7 @@ class JellyfinRepositoryImpl(
 
     override suspend fun getMovie(itemId: UUID): FindroidMovie =
         withContext(Dispatchers.IO) {
+            ensureApi()
             jellyfinApi.libraryApi
                 .getItem(itemId, jellyfinApi.userId!!)
                 .content
@@ -109,6 +122,7 @@ class JellyfinRepositoryImpl(
 
     override suspend fun getShow(itemId: UUID): FindroidShow =
         withContext(Dispatchers.IO) {
+            ensureApi()
             jellyfinApi.libraryApi
                 .getItem(itemId, jellyfinApi.userId!!)
                 .content
@@ -117,6 +131,7 @@ class JellyfinRepositoryImpl(
 
     override suspend fun getSeason(itemId: UUID): FindroidSeason =
         withContext(Dispatchers.IO) {
+            ensureApi()
             jellyfinApi.libraryApi
                 .getItem(itemId, jellyfinApi.userId!!)
                 .content
@@ -125,6 +140,7 @@ class JellyfinRepositoryImpl(
 
     override suspend fun getLibraries(): List<FindroidCollection> =
         withContext(Dispatchers.IO) {
+            ensureApi()
             jellyfinApi.libraryApi.getItems(jellyfinApi.userId!!).content.items.mapNotNull {
                 it.toFindroidCollection(this@JellyfinRepositoryImpl)
             }
@@ -132,6 +148,7 @@ class JellyfinRepositoryImpl(
 
     override suspend fun getItem(itemId: UUID): FindroidItem? =
         withContext(Dispatchers.IO) {
+            ensureApi()
             jellyfinApi.libraryApi
                 .getItem(itemId = itemId, userId = jellyfinApi.userId!!)
                 .content
@@ -140,6 +157,7 @@ class JellyfinRepositoryImpl(
 
     override suspend fun getCuratedLibraryShelves(): List<CuratedLibraryShelf> =
         withContext(Dispatchers.IO) {
+            ensureApi()
             val uid = jellyfinApi.userId ?: return@withContext emptyList()
             coroutineScope {
                 val mediaDeferred = async {
@@ -238,9 +256,11 @@ class JellyfinRepositoryImpl(
                                 .copy(carouselPosters = posters)
                         }
 
-                val mediaPairs = rawMedia.mapNotNull { dto ->
-                    dto.toFindroidItem(this@JellyfinRepositoryImpl, database)?.let { dto to it }
-                }
+                val mediaItems = rawMedia.toFindroidItems(this@JellyfinRepositoryImpl, database)
+                val mediaPairs =
+                    rawMedia.zip(mediaItems).mapNotNull { (dto, item) ->
+                        item?.let { dto to it }
+                    }
 
                 fun isAnime(dto: BaseItemDto): Boolean {
                     if (dto.tags.orEmpty().any { it.equals("anime", ignoreCase = true) })
@@ -489,6 +509,7 @@ class JellyfinRepositoryImpl(
 
     override suspend fun getItemsByIds(ids: List<UUID>): List<FindroidItem> =
         withContext(Dispatchers.IO) {
+            ensureApi()
             val userId = requireNotNull(jellyfinApi.userId)
             val items =
                 ids.chunked(75)
@@ -497,7 +518,8 @@ class JellyfinRepositoryImpl(
                             .getItems(userId, ids = batch)
                             .content
                             .items
-                            .mapNotNull { it.toFindroidItem(this@JellyfinRepositoryImpl, database) }
+                            .toFindroidItems(this@JellyfinRepositoryImpl, database)
+                            .filterNotNull()
                     }
                     .associateBy { it.id }
             ids.mapNotNull(items::get)
@@ -512,21 +534,37 @@ class JellyfinRepositoryImpl(
         startIndex: Int?,
         limit: Int?,
     ): List<FindroidItem> =
+        getItemsPage(parentId, includeTypes, recursive, sortBy, sortOrder, startIndex, limit).items
+
+    override suspend fun getItemsPage(
+        parentId: UUID?,
+        includeTypes: List<BaseItemKind>?,
+        recursive: Boolean,
+        sortBy: SortBy,
+        sortOrder: SortOrder,
+        startIndex: Int?,
+        limit: Int?,
+    ): ItemsPage =
         withContext(Dispatchers.IO) {
-            jellyfinApi.libraryApi
-                .getItems(
-                    jellyfinApi.userId!!,
-                    parentId = parentId,
-                    includeItemTypes = includeTypes,
-                    recursive = recursive,
-                    sortBy = listOf(ItemSortBy.fromName(sortBy.sortString)),
-                    sortOrder = listOf(ItemSortOrder.fromName(sortOrder.sortString)),
-                    startIndex = startIndex,
-                    limit = limit,
-                )
-                .content
-                .items
-                .mapNotNull { it.toFindroidItem(this@JellyfinRepositoryImpl, database) }
+            ensureApi()
+            val response =
+                jellyfinApi.libraryApi
+                    .getItems(
+                        jellyfinApi.userId!!,
+                        parentId = parentId,
+                        includeItemTypes = includeTypes,
+                        recursive = recursive,
+                        sortBy = listOf(ItemSortBy.fromName(sortBy.sortString)),
+                        sortOrder = listOf(ItemSortOrder.fromName(sortOrder.sortString)),
+                        startIndex = startIndex,
+                        limit = limit,
+                    )
+                    .content
+            ItemsPage(
+                response.items.toFindroidItems(this@JellyfinRepositoryImpl, database).filterNotNull(),
+                response.startIndex,
+                response.totalRecordCount,
+            )
         }
 
     override suspend fun getItemsPaging(
@@ -537,7 +575,13 @@ class JellyfinRepositoryImpl(
         sortOrder: SortOrder,
     ): Flow<PagingData<FindroidItem>> {
         return Pager(
-                config = PagingConfig(pageSize = 10, enablePlaceholders = false),
+                config =
+                    PagingConfig(
+                        pageSize = 30,
+                        initialLoadSize = 60,
+                        prefetchDistance = 30,
+                        enablePlaceholders = false,
+                    ),
                 pagingSourceFactory = {
                     ItemsPagingSource(this, parentId, includeTypes, recursive, sortBy, sortOrder)
                 },
@@ -547,6 +591,7 @@ class JellyfinRepositoryImpl(
 
     override suspend fun getPerson(personId: UUID): FindroidPerson =
         withContext(Dispatchers.IO) {
+            ensureApi()
             jellyfinApi.libraryApi
                 .getItem(personId, jellyfinApi.userId!!)
                 .content
@@ -559,6 +604,7 @@ class JellyfinRepositoryImpl(
         recursive: Boolean,
     ): List<FindroidItem> =
         withContext(Dispatchers.IO) {
+            ensureApi()
             jellyfinApi.libraryApi
                 .getItems(
                     jellyfinApi.userId!!,
@@ -568,11 +614,13 @@ class JellyfinRepositoryImpl(
                 )
                 .content
                 .items
-                .mapNotNull { it.toFindroidItem(this@JellyfinRepositoryImpl, database) }
+                .toFindroidItems(this@JellyfinRepositoryImpl, database)
+                .filterNotNull()
         }
 
     override suspend fun getFavoriteItems(): List<FindroidItem> =
         withContext(Dispatchers.IO) {
+            ensureApi()
             jellyfinApi.libraryApi
                 .getItems(
                     jellyfinApi.userId!!,
@@ -580,28 +628,36 @@ class JellyfinRepositoryImpl(
                     includeItemTypes =
                         listOf(BaseItemKind.MOVIE, BaseItemKind.SERIES, BaseItemKind.EPISODE),
                     recursive = true,
+                    limit = FAVORITE_ITEMS_LIMIT,
+                    fields = LIST_ITEM_FIELDS,
                 )
                 .content
                 .items
-                .mapNotNull { it.toFindroidItem(this@JellyfinRepositoryImpl, database) }
+                .toFindroidItems(this@JellyfinRepositoryImpl, database)
+                .filterNotNull()
         }
 
     override suspend fun getSearchItems(query: String): List<FindroidItem> =
         withContext(Dispatchers.IO) {
+            ensureApi()
             jellyfinApi.libraryApi
                 .getItems(
                     jellyfinApi.userId!!,
                     searchTerm = query,
                     includeItemTypes = listOf(BaseItemKind.MOVIE, BaseItemKind.SERIES),
                     recursive = true,
+                    limit = SEARCH_ITEMS_LIMIT,
+                    fields = LIST_ITEM_FIELDS,
                 )
                 .content
                 .items
-                .mapNotNull { it.toFindroidItem(this@JellyfinRepositoryImpl, database) }
+                .toFindroidItems(this@JellyfinRepositoryImpl, database)
+                .filterNotNull()
         }
 
     override suspend fun getSuggestions(): List<FindroidItem> =
         withContext(Dispatchers.IO) {
+            ensureApi()
             jellyfinApi.suggestionApi
                 .getSuggestions(
                     jellyfinApi.userId!!,
@@ -610,11 +666,13 @@ class JellyfinRepositoryImpl(
                 )
                 .content
                 .items
-                .mapNotNull { it.toFindroidItem(this@JellyfinRepositoryImpl, database) }
+                .toFindroidItems(this@JellyfinRepositoryImpl, database)
+                .filterNotNull()
         }
 
     override suspend fun getResumeItems(): List<FindroidItem> =
         withContext(Dispatchers.IO) {
+            ensureApi()
             jellyfinApi.libraryApi
                 .getResumeItems(
                     jellyfinApi.userId!!,
@@ -623,19 +681,23 @@ class JellyfinRepositoryImpl(
                 )
                 .content
                 .items
-                .mapNotNull { it.toFindroidItem(this@JellyfinRepositoryImpl, database) }
+                .toFindroidItems(this@JellyfinRepositoryImpl, database)
+                .filterNotNull()
         }
 
     override suspend fun getLatestMedia(parentId: UUID): List<FindroidItem> =
         withContext(Dispatchers.IO) {
+            ensureApi()
             jellyfinApi.libraryApi
                 .getLatestMedia(jellyfinApi.userId!!, parentId = parentId, limit = 16)
                 .content
-                .mapNotNull { it.toFindroidItem(this@JellyfinRepositoryImpl, database) }
+                .toFindroidItems(this@JellyfinRepositoryImpl, database)
+                .filterNotNull()
         }
 
     override suspend fun getSeasons(seriesId: UUID, offline: Boolean): List<FindroidSeason> =
         withContext(Dispatchers.IO) {
+            ensureApi()
             if (!offline) {
                 jellyfinApi.showApi.getSeasons(seriesId, jellyfinApi.userId!!).content.items.map {
                     it.toFindroidSeason(this@JellyfinRepositoryImpl)
@@ -649,6 +711,7 @@ class JellyfinRepositoryImpl(
 
     override suspend fun getNextUp(seriesId: UUID?): List<FindroidEpisode> =
         withContext(Dispatchers.IO) {
+            ensureApi()
             jellyfinApi.showApi
                 .getNextUp(
                     jellyfinApi.userId!!,
@@ -670,6 +733,7 @@ class JellyfinRepositoryImpl(
         offline: Boolean,
     ): List<FindroidEpisode> =
         withContext(Dispatchers.IO) {
+            ensureApi()
             if (!offline) {
                 jellyfinApi.showApi
                     .getEpisodes(
@@ -684,14 +748,16 @@ class JellyfinRepositoryImpl(
                     .items
                     .mapNotNull { it.toFindroidEpisode(this@JellyfinRepositoryImpl, database) }
             } else {
-                database.getEpisodesBySeasonId(seasonId).map {
-                    it.toFindroidEpisode(database, jellyfinApi.userId!!)
-                }
+                database.getEpisodesBySeasonId(seasonId).toFindroidEpisodes(
+                    database,
+                    jellyfinApi.userId!!,
+                )
             }
         }
 
     override suspend fun getMediaSources(itemId: UUID, includePath: Boolean): List<FindroidSource> =
         withContext(Dispatchers.IO) {
+            ensureApi()
             val sources = mutableListOf<FindroidSource>()
             sources.addAll(
                 jellyfinApi.mediaInfoApi
@@ -732,6 +798,7 @@ class JellyfinRepositoryImpl(
         forceCompatible: Boolean,
     ): FindroidSource =
         withContext(Dispatchers.IO) {
+            ensureApi()
             if (mediaSourceId == null && !forceCompatible) {
                 val downloaded =
                     database.getSources(itemId).firstOrNull {
@@ -843,6 +910,7 @@ class JellyfinRepositoryImpl(
 
     override suspend fun getStreamUrl(itemId: UUID, mediaSourceId: String): String =
         withContext(Dispatchers.IO) {
+            ensureApi()
             try {
                 jellyfinApi.videoApi.getVideoStreamUrl(
                     itemId,
@@ -857,6 +925,7 @@ class JellyfinRepositoryImpl(
 
     override suspend fun getSegments(itemId: UUID): List<FindroidSegment> =
         withContext(Dispatchers.IO) {
+            ensureApi()
             val databaseSegments = database.getSegments(itemId).map { it.toFindroidSegment() }
 
             if (databaseSegments.isNotEmpty()) {
@@ -869,6 +938,9 @@ class JellyfinRepositoryImpl(
                         it.toFindroidSegment()
                     }
 
+                // Persist the fetched segments so repeat playback does not refetch them.
+                apiSegments.forEach { database.insertSegment(it.toFindroidSegmentsDto(itemId)) }
+
                 return@withContext apiSegments
             } catch (e: Exception) {
                 Timber.e(e)
@@ -878,6 +950,7 @@ class JellyfinRepositoryImpl(
 
     override suspend fun getTrickplayData(itemId: UUID, width: Int, index: Int): ByteArray? =
         withContext(Dispatchers.IO) {
+            ensureApi()
             try {
                 try {
                     val sources = File(context.filesDir, "trickplay/$itemId").listFiles()
@@ -897,6 +970,7 @@ class JellyfinRepositoryImpl(
     override suspend fun postCapabilities() {
         Timber.d("Sending capabilities")
         withContext(Dispatchers.IO) {
+            ensureApi()
             jellyfinApi.sessionApi.postCapabilities(
                 playableMediaTypes = listOf(MediaType.VIDEO),
                 supportedCommands =
@@ -923,6 +997,7 @@ class JellyfinRepositoryImpl(
     override suspend fun postPlaybackStart(itemId: UUID, session: PlaybackSession?) {
         Timber.d("Sending start $itemId")
         withContext(Dispatchers.IO) {
+            ensureApi()
             jellyfinApi.sessionApi.reportPlaybackStart(
                 PlaybackStartInfo(
                     itemId = itemId,
@@ -949,6 +1024,7 @@ class JellyfinRepositoryImpl(
     ) {
         Timber.d("Sending stop $itemId")
         withContext(Dispatchers.IO) {
+            ensureApi()
             when {
                 playedPercentage < 10 -> {
                     database.setPlaybackPositionTicks(itemId, jellyfinApi.userId!!, positionTicks)
@@ -987,6 +1063,7 @@ class JellyfinRepositoryImpl(
     ) {
         Timber.d("Posting progress of $itemId, position: $positionTicks")
         withContext(Dispatchers.IO) {
+            ensureApi()
             database.setPlaybackPositionTicks(itemId, jellyfinApi.userId!!, positionTicks)
             try {
                 jellyfinApi.sessionApi.reportPlaybackProgress(
@@ -1013,6 +1090,7 @@ class JellyfinRepositoryImpl(
 
     override suspend fun markAsFavorite(itemId: UUID) {
         withContext(Dispatchers.IO) {
+            ensureApi()
             database.setFavorite(jellyfinApi.userId!!, itemId, true)
             try {
                 jellyfinApi.userDataApi.markFavoriteItem(itemId)
@@ -1024,6 +1102,7 @@ class JellyfinRepositoryImpl(
 
     override suspend fun unmarkAsFavorite(itemId: UUID) {
         withContext(Dispatchers.IO) {
+            ensureApi()
             database.setFavorite(jellyfinApi.userId!!, itemId, false)
             try {
                 jellyfinApi.userDataApi.unmarkFavoriteItem(itemId)
@@ -1035,6 +1114,7 @@ class JellyfinRepositoryImpl(
 
     override suspend fun markAsPlayed(itemId: UUID) {
         withContext(Dispatchers.IO) {
+            ensureApi()
             database.setPlayed(jellyfinApi.userId!!, itemId, true)
             try {
                 jellyfinApi.userDataApi.markPlayedItem(itemId)
@@ -1046,6 +1126,7 @@ class JellyfinRepositoryImpl(
 
     override suspend fun markAsUnplayed(itemId: UUID) {
         withContext(Dispatchers.IO) {
+            ensureApi()
             database.setPlayed(jellyfinApi.userId!!, itemId, false)
             try {
                 jellyfinApi.userDataApi.markUnplayedItem(itemId)
@@ -1059,6 +1140,7 @@ class JellyfinRepositoryImpl(
 
     override suspend fun updateDeviceName(name: String) {
         withContext(Dispatchers.IO) {
+            ensureApi()
             jellyfinApi.jellyfin.deviceInfo?.id?.let { id ->
                 jellyfinApi.deviceApi.updateDeviceOptions(
                     id,
@@ -1069,20 +1151,24 @@ class JellyfinRepositoryImpl(
     }
 
     override suspend fun getUserConfiguration(): UserConfiguration =
-        withContext(Dispatchers.IO) { jellyfinApi.userApi.getCurrentUser().content.configuration!! }
+        withContext(Dispatchers.IO) {
+            ensureApi()
+            jellyfinApi.userApi.getCurrentUser().content.configuration!!
+        }
 
     override suspend fun getDownloads(): List<FindroidItem> =
         withContext(Dispatchers.IO) {
+            ensureApi()
             val items = mutableListOf<FindroidItem>()
             items.addAll(
                 database
                     .getMoviesByServerId(appPreferences.getValue(appPreferences.currentServer)!!)
-                    .map { it.toFindroidMovie(database, jellyfinApi.userId!!) },
+                    .toFindroidMovies(database, jellyfinApi.userId!!),
             )
             items.addAll(
                 database
                     .getShowsByServerId(appPreferences.getValue(appPreferences.currentServer)!!)
-                    .map { it.toFindroidShow(database, jellyfinApi.userId!!) },
+                    .toFindroidShows(database, jellyfinApi.userId!!),
             )
             items
         }
@@ -1093,5 +1179,13 @@ class JellyfinRepositoryImpl(
 
     private companion object {
         const val UNLIMITED_BITRATE = 1_000_000_000
+        const val FAVORITE_ITEMS_LIMIT = 100
+        const val SEARCH_ITEMS_LIMIT = 100
+
+        /**
+         * Extra fields requested on list paths. Base fields (name, images, ratings, user data)
+         * are always included; only overview/genres are added for list rendering.
+         */
+        val LIST_ITEM_FIELDS = listOf(ItemFields.OVERVIEW, ItemFields.GENRES)
     }
 }

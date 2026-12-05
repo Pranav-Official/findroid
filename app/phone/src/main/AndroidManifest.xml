@@ -63,7 +63,16 @@
         <provider
             android:name="androidx.startup.InitializationProvider"
             android:authorities="${applicationId}.androidx-startup"
-            tools:node="remove" />
+            android:exported="false"
+            tools:node="merge">
+            <!-- App implements Configuration.Provider (see BaseApplication), so the
+                default WorkManager init must stay disabled. -->
+            <meta-data android:name="androidx.work.WorkManagerInitializer" tools:node="remove" />
+            <!-- No emoji-compat usage in the app; keep it from auto-initialising. -->
+            <meta-data android:name="androidx.emoji2.text.EmojiCompatInitializer" tools:node="remove" />
+            <!-- NOTE: ProfileInstallerInitializer is intentionally NOT removed so the
+                packaged baseline profile (baseline-prof.txt) is installed on first run. -->
+        </provider>
     </application>
 
 </manifest>

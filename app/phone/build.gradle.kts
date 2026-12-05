@@ -9,6 +9,7 @@ plugins {
     alias(libs.plugins.hilt)
     alias(libs.plugins.aboutlibraries)
     alias(libs.plugins.aboutlibraries.android)
+    alias(libs.plugins.baselineprofile)
 }
 
 java { toolchain { languageVersion = Versions.JAVA } }
@@ -39,6 +40,12 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
+            // Local benchmarking only: `-Pfindroid.debugSigning` signs the release
+            // APK with the debug key so it can be installed on a device/emulator.
+            // Production builds stay unsigned and are signed by the release pipeline.
+            if (providers.gradleProperty("findroid.debugSigning").isPresent) {
+                signingConfig = signingConfigs.getByName("debug")
+            }
         }
         register("staging") {
             initWith(getByName("release"))
@@ -66,7 +73,66 @@ android {
             isUniversalApk = providers.gradleProperty("findroid.universalApk").orNull == "true"
 
             reset()
-            include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+            // Overridable via `-Pfindroid.abis=arm64-v8a` (comma-separated) for
+            // smaller/faster release builds; defaults to all four ABIs.
+            val findroidAbis =
+                providers.gradleProperty("findroid.abis").orNull
+                    ?.split(",")
+                    ?.map { it.trim() }
+                    ?.filter { it.isNotEmpty() }
+                    ?: listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+            include(*findroidAbis.toTypedArray())
+        }
+    }
+
+    androidResources {
+        // Keep only the locales the app advertises in localeConfig; drops the
+        // ~155 library `values-*` folders that would otherwise bloat resources.arsc.
+        // Qualifiers match the `values-*` folders that exist in the library
+        // modules and are advertised in core/src/main/res/xml/locales_config.xml.
+        localeFilters += listOf(
+            "en",
+            "b+es+419",
+            "bg",
+            "cs-rCZ",
+            "de",
+            "es",
+            "es-rMX",
+            "fr",
+            "hu",
+            "it",
+            "iw",
+            "ko",
+            "nl",
+            "pl",
+            "pt",
+            "pt-rBR",
+            "ro",
+            "ru",
+            "sk",
+            "sl",
+            "sv",
+            "uk",
+            "vi",
+            "yue",
+            "zh-rCN",
+            "zh-rTW",
+        )
+    }
+
+    packaging {
+        resources {
+            // Drop dependency metadata that is never read at runtime:
+            // licence blobs, androidx `.version` markers and the coroutines
+            // debug-probes descriptor.
+            excludes += setOf("/META-INF/{AL2.0,LGPL2.1}", "/META-INF/*.version", "META-INF/NOTICE.md", "DebugProbesKt.bin")
+        }
+        jniLibs {
+            // The mpv/FFmpeg payload is ~27 MB per ABI. Compressing it inside the APK
+            // cuts the download size by ~40%; the platform extracts it at install time.
+            // Opt out with `-Pfindroid.uncompressedNativeLibs` to keep the libs mapped
+            // straight out of the APK instead.
+            useLegacyPackaging = !providers.gradleProperty("findroid.uncompressedNativeLibs").isPresent
         }
     }
 
@@ -99,6 +165,8 @@ androidComponents {
 }
 
 dependencies {
+    baselineProfile(project(":baselineprofile"))
+
     implementation(projects.core)
     implementation(projects.data)
     implementation(projects.player.core)
@@ -125,7 +193,7 @@ dependencies {
     implementation(libs.androidx.compose.ui.tooling.preview)
     debugImplementation(libs.androidx.compose.ui.tooling)
     implementation(libs.androidx.compose.material3)
-    implementation(libs.androidx.compose.material3.adaptive.navigation.suite)
+    implementation(libs.androidx.compose.material3.adaptive)
     implementation(libs.androidx.hilt.lifecycle.viewmodel.compose)
 
     implementation(libs.androidx.core)
@@ -135,7 +203,8 @@ dependencies {
     implementation(libs.androidx.media3.session)
     implementation(libs.androidx.paging)
     implementation(libs.androidx.paging.compose)
-    implementation(libs.androidx.window)
+    implementation(libs.androidx.profileinstaller)
+    implementation(libs.androidx.window.core)
     implementation(libs.androidx.work)
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
@@ -145,7 +214,7 @@ dependencies {
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
     implementation(libs.jellyfin.core)
-    ksp(libs.kotlin.metadata.jvm)
+    // PlayerActivity and PlayerGestureHelper reference MPVLib types directly.
     compileOnly(libs.libmpv)
     implementation(libs.material)
     implementation(libs.media3.ffmpeg.decoder)
@@ -158,4 +227,15 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.navigation3)
     implementation(libs.androidx.savedstate.compose)
+}
+
+aboutLibraries {
+    // Skip all network checks (SPDX/remote-license fetching); the plugin
+    // resolves everything from the local Gradle metadata instead.
+    offlineMode.set(true)
+    collect {
+        // Exclude `platform`/BOM entries from the generated JSON; they are not
+        // real libraries and inflate res/raw/aboutlibraries.json.
+        includePlatform.set(false)
+    }
 }

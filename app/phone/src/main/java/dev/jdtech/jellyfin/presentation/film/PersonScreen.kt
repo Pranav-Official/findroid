@@ -150,7 +150,11 @@ private fun PersonScreenLayout(state: PersonState, onAction: (PersonAction) -> U
                                 horizontalArrangement =
                                     Arrangement.spacedBy(MaterialTheme.spacings.default),
                             ) {
-                                items(state.starredInMovies, key = { it.id }) { item ->
+                                items(
+                                    state.starredInMovies,
+                                    key = { it.id },
+                                    contentType = { "movie" },
+                                ) { item ->
                                     ItemCard(
                                         item = item,
                                         direction = Direction.VERTICAL,
@@ -174,7 +178,11 @@ private fun PersonScreenLayout(state: PersonState, onAction: (PersonAction) -> U
                                 horizontalArrangement =
                                     Arrangement.spacedBy(MaterialTheme.spacings.default),
                             ) {
-                                items(state.starredInShows, key = { it.id }) { item ->
+                                items(
+                                    state.starredInShows,
+                                    key = { it.id },
+                                    contentType = { "show" },
+                                ) { item ->
                                     ItemCard(
                                         item = item,
                                         direction = Direction.VERTICAL,

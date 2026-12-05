@@ -77,7 +77,7 @@ constructor(
                     if (profileLoaded && profile == key) return@collect
                     profileLoaded = true
                     profile = key
-                    val connection = key?.let(client::saved)
+                    val connection = if (key != null) client.saved(key) else null
                     loadJob?.cancel()
                     requestJob?.cancel()
                     previewJob?.cancel()

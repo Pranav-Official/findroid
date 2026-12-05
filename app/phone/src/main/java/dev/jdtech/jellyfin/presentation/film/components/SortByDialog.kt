@@ -134,7 +134,7 @@ fun SortByDialog(
                     HorizontalDivider()
                 }
                 LazyColumn(modifier = Modifier.fillMaxWidth(), state = lazyListState) {
-                    items(options) { option ->
+                    items(options, key = { it.first }, contentType = { "option" }) { option ->
                         SortByDialogItem(
                             option = option,
                             isSelected = option.first == selectedOption,

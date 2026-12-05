@@ -1,5 +1,7 @@
 package dev.jdtech.jellyfin.models
 
+import androidx.compose.runtime.Immutable
 import java.util.UUID
 
-data class HomeSection(val id: UUID, val name: UiText, var items: List<FindroidItem>)
+@Immutable
+data class HomeSection(val id: UUID, val name: UiText, val items: List<FindroidItem>)

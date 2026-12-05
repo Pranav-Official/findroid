@@ -1,10 +1,12 @@
 package dev.jdtech.jellyfin.models
 
 import android.net.Uri
+import androidx.compose.runtime.Immutable
 import dev.jdtech.jellyfin.repository.JellyfinRepository
 import java.util.UUID
 import org.jellyfin.sdk.model.api.BaseItemDto
 
+@Immutable
 data class FindroidBoxSet(
     override val id: UUID,
     override val name: String,

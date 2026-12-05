@@ -1,11 +1,12 @@
 package dev.jdtech.jellyfin.models
 
 import androidx.room3.Entity
+import androidx.room3.Index
 import androidx.room3.PrimaryKey
 import java.time.LocalDateTime
 import java.util.UUID
 
-@Entity(tableName = "movies")
+@Entity(tableName = "movies", indices = [Index("serverId")])
 data class FindroidMovieDto(
     @PrimaryKey val id: UUID,
     val serverId: String?,

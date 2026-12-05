@@ -169,23 +169,27 @@ private fun MediaScreenLayout(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            TextButton(onClick = { expandedShelfId = null }) {
-                                Icon(
-                                    painter = painterResource(CoreR.drawable.ic_arrow_left),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Text(
-                                    stringResource(R.string.explore_back),
-                                    modifier = Modifier.padding(start = 4.dp),
-                                )
-                            }
+                item(
+                        key = "shelf_header",
+                        contentType = "header",
+                        span = { GridItemSpan(maxLineSpan) },
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                TextButton(onClick = { expandedShelfId = null }) {
+                                    Icon(
+                                        painter = painterResource(CoreR.drawable.ic_arrow_left),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Text(
+                                        stringResource(R.string.explore_back),
+                                        modifier = Modifier.padding(start = 4.dp),
+                                    )
+                                }
                             Text(
                                 text = activeShelf.title,
                                 style = MaterialTheme.typography.headlineSmall,
@@ -209,10 +213,14 @@ private fun MediaScreenLayout(
                     }
                 }
                 if (displayItems.isEmpty())
-                    item(span = { GridItemSpan(maxLineSpan) }) {
+                    item(
+                        key = "explore_no_matching",
+                        contentType = "notice",
+                        span = { GridItemSpan(maxLineSpan) },
+                    ) {
                         Text(stringResource(R.string.explore_no_matching))
                     }
-                items(displayItems, key = { it.id }) { item ->
+                items(displayItems, key = { it.id }, contentType = { "title" }) { item ->
                     ItemCard(
                         item = item,
                         direction = Direction.VERTICAL,
@@ -231,7 +239,7 @@ private fun MediaScreenLayout(
                     ),
                 verticalArrangement = Arrangement.spacedBy(22.dp),
             ) {
-                item(key = "library_header") {
+                item(key = "library_header", contentType = "header") {
                     Column(
                         modifier = Modifier.padding(start = paddingStart, end = paddingEnd),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -268,7 +276,7 @@ private fun MediaScreenLayout(
                         }
                     }
                 }
-                items(state.curatedShelves, key = { it.id }) { shelf ->
+                items(state.curatedShelves, key = { it.id }, contentType = { "shelf" }) { shelf ->
                     CuratedShelfRow(
                         shelf = shelf,
                         paddingStart = paddingStart,
@@ -292,7 +300,11 @@ private fun MediaScreenLayout(
                 horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacings.default),
                 verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacings.default),
             ) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
+                item(
+                    key = "libraries_header",
+                    contentType = "header",
+                    span = { GridItemSpan(maxLineSpan) },
+                ) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
                             stringResource(R.string.studio_libraries),
@@ -314,10 +326,14 @@ private fun MediaScreenLayout(
                         }
                     }
                 }
-                item(span = { GridItemSpan(maxLineSpan) }) {
+                item(
+                    key = "libraries_favorites",
+                    contentType = "favorites",
+                    span = { GridItemSpan(maxLineSpan) },
+                ) {
                     FavoritesCard(onClick = { onAction(MediaAction.OnFavoritesClick) })
                 }
-                items(state.libraries, key = { it.id }) { library ->
+                items(state.libraries, key = { it.id }, contentType = { "library" }) { library ->
                     LibraryTile(
                         library = library,
                         onClick = { onAction(MediaAction.OnItemClick(library)) },
@@ -423,7 +439,7 @@ private fun CuratedShelfRow(
             contentPadding = PaddingValues(start = paddingStart, end = paddingEnd),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            items(shelf.items, key = { "${shelf.id}_${it.id}" }) { item ->
+            items(shelf.items, key = { Pair(shelf.id, it.id) }, contentType = { "title" }) { item ->
                 ItemCard(
                     item = item,
                     direction = Direction.VERTICAL,

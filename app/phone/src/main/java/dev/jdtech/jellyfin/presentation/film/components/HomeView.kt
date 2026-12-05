@@ -73,7 +73,7 @@ fun HomeView(
             contentPadding = itemsPadding,
             horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacings.default),
         ) {
-            items(view.view.items, key = { it.id }) { item ->
+            items(view.view.items, key = { it.id }, contentType = { "item" }) { item ->
                 ItemCard(
                     item = item,
                     direction = Direction.VERTICAL,

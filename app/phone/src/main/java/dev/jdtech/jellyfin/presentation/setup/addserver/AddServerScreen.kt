@@ -117,7 +117,11 @@ private fun AddServerScreenLayout(state: AddServerState, onAction: (AddServerAct
             Spacer(modifier = Modifier.height(16.dp))
             AnimatedVisibility(state.discoveredServers.isNotEmpty()) {
                 LazyRow {
-                    items(state.discoveredServers) { discoveredServer ->
+                    items(
+                        state.discoveredServers,
+                        key = { it.address },
+                        contentType = { "discovered" },
+                    ) { discoveredServer ->
                         DiscoveredServerItem(
                             name = discoveredServer.name,
                             onClick = {

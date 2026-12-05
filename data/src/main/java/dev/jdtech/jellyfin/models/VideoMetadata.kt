@@ -1,5 +1,8 @@
 package dev.jdtech.jellyfin.models
 
+import androidx.compose.runtime.Immutable
+
+@Immutable
 data class VideoMetadata(
     val size: Long,
     val videoTracks: List<String>,

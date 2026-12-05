@@ -179,7 +179,7 @@ private fun TitleRow(titles: List<SeerrTitle>, open: (SeerrTitle) -> Unit) {
         Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        items(titles, key = { it.key }) { title ->
+        items(titles, key = { Pair(it.kind, it.id) }, contentType = { "title" }) { title ->
             Surface(
                 onClick = { open(title) },
                 shape = MaterialTheme.shapes.medium,
@@ -249,7 +249,7 @@ private fun RelatedRow(
         }
     }
     LazyRow(state = list, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        items(titles, key = { it.key }) { t ->
+        items(titles, key = { Pair(it.kind, it.id) }, contentType = { "title" }) { t ->
             Surface(
                 onClick = { vm.open(t) },
                 color = MaterialTheme.colorScheme.surfaceContainer,

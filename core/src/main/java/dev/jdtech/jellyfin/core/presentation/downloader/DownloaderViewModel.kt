@@ -1,8 +1,6 @@
 package dev.jdtech.jellyfin.core.presentation.downloader
 
 import android.app.DownloadManager
-import android.os.Handler
-import android.os.Looper
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -11,11 +9,13 @@ import dev.jdtech.jellyfin.models.FindroidSourceType
 import dev.jdtech.jellyfin.models.isDownloading
 import dev.jdtech.jellyfin.utils.Downloader
 import javax.inject.Inject
-import kotlinx.coroutines.Runnable
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 @HiltViewModel
@@ -28,7 +28,7 @@ class DownloaderViewModel @Inject constructor(private val downloader: Downloader
 
     var downloadId: Long? = null
 
-    private val handler = Handler(Looper.getMainLooper())
+    private var pollJob: Job? = null
 
     fun update(item: FindroidItem) {
         viewModelScope.launch {
@@ -65,7 +65,8 @@ class DownloaderViewModel @Inject constructor(private val downloader: Downloader
     private fun cancelDownload(item: FindroidItem) {
         viewModelScope.launch {
             // Stop progress polling
-            handler.removeCallbacksAndMessages(null)
+            pollJob?.cancel()
+            pollJob = null
 
             // Cancel the download
             downloadId?.let { downloader.cancelDownload(item = item, downloadId = it) }
@@ -86,30 +87,28 @@ class DownloaderViewModel @Inject constructor(private val downloader: Downloader
     }
 
     private fun pollDownloadProgress(downloadId: Long?) {
-        handler.removeCallbacksAndMessages(null)
-        val downloadProgressRunnable =
-            object : Runnable {
-                override fun run() {
-                    viewModelScope.launch {
-                        val (status, progress) = downloader.getProgress(downloadId)
-                        _state.emit(
-                            DownloaderState(
-                                status = status,
-                                progress = progress.coerceAtLeast(0) / 100f,
-                            ),
-                        )
-                    }
+        pollJob?.cancel()
+        pollJob =
+            viewModelScope.launch {
+                while (isActive) {
+                    val (status, progress) = downloader.getProgress(downloadId)
+                    _state.emit(
+                        DownloaderState(
+                            status = status,
+                            progress = progress.coerceAtLeast(0) / 100f,
+                        ),
+                    )
 
                     if (_state.value.status == DownloadManager.STATUS_SUCCESSFUL) {
                         eventsChannel.trySend(DownloaderEvent.Successful)
                     }
 
-                    if (_state.value.isDownloading) {
-                        handler.postDelayed(this, 1000L)
+                    if (!_state.value.isDownloading) {
+                        break
                     }
+                    delay(1000L)
                 }
             }
-        handler.post(downloadProgressRunnable)
     }
 
     fun onAction(action: DownloaderAction) {
@@ -122,6 +121,7 @@ class DownloaderViewModel @Inject constructor(private val downloader: Downloader
 
     override fun onCleared() {
         super.onCleared()
-        handler.removeCallbacksAndMessages(null)
+        pollJob?.cancel()
+        pollJob = null
     }
 }

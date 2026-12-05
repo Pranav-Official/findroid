@@ -24,7 +24,7 @@ import java.util.UUID
                 onDelete = ForeignKey.CASCADE,
             ),
         ],
-    indices = [Index("seasonId"), Index("seriesId")],
+    indices = [Index("seasonId"), Index("seriesId"), Index("serverId")],
 )
 data class FindroidEpisodeDto(
     @PrimaryKey val id: UUID,

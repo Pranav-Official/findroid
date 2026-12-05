@@ -144,9 +144,12 @@ internal fun LibraryCombinedSeasonsSection(
             items = merged,
             key = { entry ->
                 when (entry) {
-                    is MergedLibrarySeason.Library -> "lib-${entry.season.id}"
-                    is MergedLibrarySeason.Seerr -> "seerr-${entry.season.number}"
+                    is MergedLibrarySeason.Library -> entry.season.id
+                    is MergedLibrarySeason.Seerr -> Pair("seerr", entry.season.number)
                 }
+            },
+            contentType = {
+                if (it is MergedLibrarySeason.Library) "library-season" else "seerr-season"
             },
         ) { entry ->
             when (entry) {

@@ -151,7 +151,11 @@ private fun LibraryScreenLayout(
                 horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacings.default),
                 verticalArrangement = Arrangement.spacedBy(MaterialTheme.spacings.default),
             ) {
-                items(count = items.itemCount, key = items.itemKey { it.id }) {
+                items(
+                    count = items.itemCount,
+                    key = items.itemKey { it.id },
+                    contentType = { "library-item" },
+                ) {
                     val item = items[it]
                     item?.let { item ->
                         ItemCard(

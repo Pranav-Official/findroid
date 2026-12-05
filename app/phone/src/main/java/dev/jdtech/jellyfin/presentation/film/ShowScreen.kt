@@ -26,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -37,7 +38,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.PreviewScreenSizes
 import androidx.compose.ui.unit.dp
-import androidx.core.graphics.toColorInt
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.jdtech.jellyfin.PlayerActivity
@@ -67,7 +67,10 @@ import dev.jdtech.jellyfin.presentation.utils.LocalOfflineMode
 import dev.jdtech.jellyfin.presentation.utils.rememberSafePadding
 import dev.jdtech.jellyfin.utils.getShowDateString
 import java.util.UUID
+
 import org.jellyfin.sdk.model.api.BaseItemKind
+
+private val RatingStarTint = Color(0xFFF2C94C)
 
 @Composable
 fun ShowScreen(
@@ -181,36 +184,42 @@ private fun ShowScreenLayout(
                 Column(modifier = Modifier.padding(start = paddingStart, end = paddingEnd)) {
                     Spacer(Modifier.height(MaterialTheme.spacings.small))
                     val runtimeMinutes = show.runtimeTicks.div(600000000)
-                    val metaParts =
-                        listOfNotNull(
-                            getShowDateString(show).takeIf { it.isNotBlank() },
-                            runtimeMinutes
-                                .takeIf { it > 0 }
-                                ?.let { stringResource(CoreR.string.runtime_minutes, it) },
-                            show.officialRating?.takeIf { it.isNotBlank() },
-                        )
+                    val dateText = getShowDateString(show).takeIf { it.isNotBlank() }
+                    val runtimeText =
+                        runtimeMinutes
+                            .takeIf { it > 0 }
+                            ?.let { stringResource(CoreR.string.runtime_minutes, it) }
+                    val metaText =
+                        remember(dateText, runtimeText, show.officialRating) {
+                            listOfNotNull(
+                                dateText,
+                                runtimeText,
+                                show.officialRating?.takeIf { it.isNotBlank() },
+                            ).joinToString(" · ")
+                        }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(MaterialTheme.spacings.small),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (metaParts.isNotEmpty()) {
+                        if (metaText.isNotEmpty()) {
                             Text(
-                                text = metaParts.joinToString(" · "),
+                                text = metaText,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                         show.communityRating?.let { communityRating ->
+                            val ratingText = remember(communityRating) { "%.1f".format(communityRating) }
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
                                     painter = painterResource(CoreR.drawable.ic_star),
                                     contentDescription = null,
-                                    tint = Color("#F2C94C".toColorInt()),
+                                    tint = RatingStarTint,
                                 )
                                 Spacer(Modifier.width(MaterialTheme.spacings.extraSmall))
                                 Text(
-                                    text = "%.1f".format(communityRating),
+                                    text = ratingText,
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -307,7 +316,11 @@ private fun ShowScreenLayout(
                         horizontalArrangement =
                             Arrangement.spacedBy(MaterialTheme.spacings.default),
                     ) {
-                        items(items = state.seasons, key = { item -> item.id }) { season ->
+                        items(
+                            items = state.seasons,
+                            key = { item -> item.id },
+                            contentType = { "season" },
+                        ) { season ->
                             ItemCard(
                                 item = season,
                                 direction = Direction.VERTICAL,

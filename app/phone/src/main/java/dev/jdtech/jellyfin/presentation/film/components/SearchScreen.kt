@@ -46,6 +46,7 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -105,34 +106,38 @@ internal fun FilmSearchScreen(
     val seerrViewModel: SeerrViewModel = hiltViewModel()
     val seerr by seerrViewModel.state.collectAsStateWithLifecycle()
     val textFieldState = rememberTextFieldState()
-    val query = textFieldState.text.toString().trim()
+    val query by remember { derivedStateOf { textFieldState.text.toString().trim() } }
     var source by rememberSaveable { mutableStateOf(SearchSource.All) }
     val selected = seerr.selected
     val connection = seerr.connection
     val grid = rememberLazyGridState()
 
     var dispatchedLibraryQuery by remember { mutableStateOf(state.query) }
-    fun dispatchSearch(retryErrors: Boolean = false) {
-        if (dispatchedLibraryQuery != query || (retryErrors && state.error)) {
-            dispatchedLibraryQuery = query
-            onSearch(query)
+    val dispatchSearch: (Boolean) -> Unit =
+        remember(query, dispatchedLibraryQuery, state.error, onSearch) {
+            { retryErrors ->
+                if (dispatchedLibraryQuery != query || (retryErrors && state.error)) {
+                    dispatchedLibraryQuery = query
+                    onSearch(query)
+                }
+                val latestSeerr = seerrViewModel.state.value
+                if (
+                    latestSeerr.connection != null &&
+                        query.isNotEmpty() &&
+                        (latestSeerr.query != query ||
+                            (retryErrors && latestSeerr.error.isNotEmpty()))
+                ) {
+                    seerrViewModel.search(query)
+                }
+            }
         }
-        val latestSeerr = seerrViewModel.state.value
-        if (
-            latestSeerr.connection != null &&
-                query.isNotEmpty() &&
-                (latestSeerr.query != query || (retryErrors && latestSeerr.error.isNotEmpty()))
-        ) {
-            seerrViewModel.search(query)
-        }
-    }
 
     LaunchedEffect(query, connection, selected?.key) {
         if (selected != null) return@LaunchedEffect
         if (query.isNotEmpty()) {
             delay(minOf(50L + query.length * 50L, 300L).milliseconds)
         }
-        dispatchSearch()
+        dispatchSearch(false)
     }
     var displayedQuery by rememberSaveable { mutableStateOf(query) }
     LaunchedEffect(query) {
@@ -177,11 +182,14 @@ internal fun FilmSearchScreen(
 
     val dismissInput = dismissSearchInput()
     val ime = LocalSoftwareKeyboardController.current
-    val submit = {
-        dispatchSearch(retryErrors = true)
-        grid.requestScrollToItem(0)
-        dismissInput()
-    }
+    val submit: () -> Unit =
+        remember(dispatchSearch, dismissInput) {
+            {
+                dispatchSearch(true)
+                grid.requestScrollToItem(0)
+                dismissInput()
+            }
+        }
     LaunchedEffect(Unit) {
         if (focusOnOpen) {
             searchFocus.requestFocus()
@@ -192,10 +200,13 @@ internal fun FilmSearchScreen(
 
     val libraryLoading = state.loading || state.query != query
     val libraryItems = if (libraryLoading || state.error) emptyList() else state.items
-    val openLibraryItem: (FindroidItem) -> Unit = {
-        dismissInput()
-        onItemClick(it)
-    }
+    val openLibraryItem: (FindroidItem) -> Unit =
+        remember(dismissInput, onItemClick) {
+            {
+                dismissInput()
+                onItemClick(it)
+            }
+        }
     val colors = MaterialTheme.colorScheme
     Surface(Modifier.fillMaxSize(), color = colors.surface) {
         Column(
@@ -332,7 +343,11 @@ internal fun FilmSearchScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     if (source != SearchSource.Seerr) {
-                        item(span = { GridItemSpan(maxLineSpan) }) {
+                        item(
+                            key = "library_header",
+                            contentType = "header",
+                            span = { GridItemSpan(maxLineSpan) },
+                        ) {
                             SearchSectionHeader(
                                 R.string.unified_library,
                                 CoreR.drawable.ic_library,
@@ -357,7 +372,11 @@ internal fun FilmSearchScreen(
                             )
                         }
                         if (libraryItems.isEmpty()) {
-                            item(span = { GridItemSpan(maxLineSpan) }) {
+                            item(
+                                key = "library_notice",
+                                contentType = "notice",
+                                span = { GridItemSpan(maxLineSpan) },
+                            ) {
                                 when {
                                     libraryLoading ->
                                         SearchNotice(
@@ -378,7 +397,11 @@ internal fun FilmSearchScreen(
                                 }
                             }
                         } else if (source == SearchSource.Library) {
-                            items(libraryItems, key = { "library-" + it.id }) { item ->
+                            items(
+                                libraryItems,
+                                key = { it.id },
+                                contentType = { "library-item" },
+                            ) { item ->
                                 ItemCard(
                                     item,
                                     Direction.VERTICAL,
@@ -386,9 +409,17 @@ internal fun FilmSearchScreen(
                                 )
                             }
                         } else {
-                            item(span = { GridItemSpan(maxLineSpan) }) {
+                            item(
+                                key = "library_row",
+                                contentType = "row",
+                                span = { GridItemSpan(maxLineSpan) },
+                            ) {
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    items(libraryItems.take(5), key = { it.id }) { item ->
+                                    items(
+                                        libraryItems.take(5),
+                                        key = { it.id },
+                                        contentType = { "library-item" },
+                                    ) { item ->
                                         ItemCard(
                                             item,
                                             Direction.VERTICAL,
@@ -401,7 +432,11 @@ internal fun FilmSearchScreen(
                         }
                     }
                     if (source != SearchSource.Library) {
-                        item(span = { GridItemSpan(maxLineSpan) }) {
+                        item(
+                            key = "discover_header",
+                            contentType = "header",
+                            span = { GridItemSpan(maxLineSpan) },
+                        ) {
                             SearchSectionHeader(R.string.unified_discover, CoreR.drawable.ic_globe)
                         }
                         val seerrLoading =
@@ -413,7 +448,11 @@ internal fun FilmSearchScreen(
                                 seerr.error.isNotEmpty() ||
                                 seerr.titles.isEmpty()
                         ) {
-                            item(span = { GridItemSpan(maxLineSpan) }) {
+                            item(
+                                key = "seerr_notice",
+                                contentType = "notice",
+                                span = { GridItemSpan(maxLineSpan) },
+                            ) {
                                 when {
                                     seerrLoading ->
                                         SearchNotice(
@@ -439,7 +478,11 @@ internal fun FilmSearchScreen(
                                 }
                             }
                         } else {
-                            items(seerr.titles, key = { "seerr-" + it.key }) { title ->
+                            items(
+                                seerr.titles,
+                                key = { Pair(it.kind, it.id) },
+                                contentType = { "seerr-title" },
+                            ) { title ->
                                 Column(
                                     Modifier.clip(RoundedCornerShape(12.dp)).clickable {
                                         dismissInput()

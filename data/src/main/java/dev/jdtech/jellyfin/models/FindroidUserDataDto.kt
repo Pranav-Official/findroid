@@ -1,9 +1,10 @@
 package dev.jdtech.jellyfin.models
 
 import androidx.room3.Entity
+import androidx.room3.Index
 import java.util.UUID
 
-@Entity(tableName = "userdata", primaryKeys = ["userId", "itemId"])
+@Entity(tableName = "userdata", primaryKeys = ["userId", "itemId"], indices = [Index("itemId")])
 data class FindroidUserDataDto(
     val userId: UUID,
     val itemId: UUID,

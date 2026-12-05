@@ -11,8 +11,11 @@ import dev.jdtech.jellyfin.settings.domain.AppPreferences
 import java.util.UUID
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.jellyfin.sdk.model.api.PersonKind
@@ -35,8 +38,13 @@ constructor(
         viewModelScope.launch {
             try {
                 val episode = repository.getEpisode(episodeId)
-                val videoMetadata = videoMetadataParser.parse(episode.sources.first())
-                val actors = getActors(episode)
+                val (videoMetadata, actors) =
+                    coroutineScope {
+                        val videoMetadataDeferred =
+                            async { videoMetadataParser.parse(episode.sources.first()) }
+                        val actorsDeferred = async { getActors(episode) }
+                        Pair(videoMetadataDeferred.await(), actorsDeferred.await())
+                    }
                 val displayExtraInfo = appPreferences.getValue(appPreferences.displayExtraInfo)
                 _state.emit(
                     _state.value.copy(
@@ -61,31 +69,53 @@ constructor(
         }
     }
 
+    private fun markPlayed(played: Boolean, call: suspend () -> Unit) {
+        viewModelScope.launch {
+            val previous = _state.value.episode
+            if (previous != null) {
+                _state.update { it.copy(episode = previous.copy(played = played)) }
+            }
+            try {
+                call()
+                if (previous == null) {
+                    loadEpisode(episodeId)
+                }
+            } catch (e: Exception) {
+                _state.emit(_state.value.copy(episode = previous, error = e))
+            }
+        }
+    }
+
+    private fun markFavorite(favorite: Boolean, call: suspend () -> Unit) {
+        viewModelScope.launch {
+            val previous = _state.value.episode
+            if (previous != null) {
+                _state.update { it.copy(episode = previous.copy(favorite = favorite)) }
+            }
+            try {
+                call()
+                if (previous == null) {
+                    loadEpisode(episodeId)
+                }
+            } catch (e: Exception) {
+                _state.emit(_state.value.copy(episode = previous, error = e))
+            }
+        }
+    }
+
     fun onAction(action: EpisodeAction) {
         when (action) {
             is EpisodeAction.MarkAsPlayed -> {
-                viewModelScope.launch {
-                    repository.markAsPlayed(episodeId)
-                    loadEpisode(episodeId)
-                }
+                markPlayed(true) { repository.markAsPlayed(episodeId) }
             }
             is EpisodeAction.UnmarkAsPlayed -> {
-                viewModelScope.launch {
-                    repository.markAsUnplayed(episodeId)
-                    loadEpisode(episodeId)
-                }
+                markPlayed(false) { repository.markAsUnplayed(episodeId) }
             }
             is EpisodeAction.MarkAsFavorite -> {
-                viewModelScope.launch {
-                    repository.markAsFavorite(episodeId)
-                    loadEpisode(episodeId)
-                }
+                markFavorite(true) { repository.markAsFavorite(episodeId) }
             }
             is EpisodeAction.UnmarkAsFavorite -> {
-                viewModelScope.launch {
-                    repository.unmarkAsFavorite(episodeId)
-                    loadEpisode(episodeId)
-                }
+                markFavorite(false) { repository.unmarkAsFavorite(episodeId) }
             }
             else -> Unit
         }

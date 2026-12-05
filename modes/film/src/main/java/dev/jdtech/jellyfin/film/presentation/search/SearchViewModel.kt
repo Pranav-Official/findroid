@@ -21,18 +21,31 @@ class SearchViewModel @Inject constructor(private val repository: JellyfinReposi
     var currentJob: Job? = null
 
     private fun search(query: String) {
+        // distinctUntilChanged: ignore repeated searches for the query that is
+        // already displayed, unless the previous attempt errored.
+        val current = _state.value
+        if (query == current.query && !current.error && !current.loading) {
+            return
+        }
         currentJob?.cancel()
         currentJob = viewModelScope.launch {
             try {
-                if (query.isBlank()) {
-                    _state.emit(SearchState(items = emptyList(), loading = false))
+                if (query.length < MIN_QUERY_LENGTH) {
+                    val empty = SearchState(items = emptyList(), loading = false, query = query)
+                    if (empty != _state.value) {
+                        _state.emit(empty)
+                    }
                     return@launch
                 }
 
                 _state.emit(SearchState(loading = true, query = query))
                 val items = repository.getSearchItems(query)
 
-                _state.emit(SearchState(items = items, loading = false, query = query))
+                val previous = _state.value
+                // Avoid rebuilding the state from scratch when nothing changed.
+                if (previous.items != items || previous.query != query || previous.loading) {
+                    _state.emit(SearchState(items = items, loading = false, query = query))
+                }
             } catch (_: CancellationException) {} catch (e: Exception) {
                 Timber.e(e)
                 _state.emit(SearchState(query = query, error = true))
@@ -47,5 +60,9 @@ class SearchViewModel @Inject constructor(private val repository: JellyfinReposi
             }
             else -> Unit
         }
+    }
+
+    companion object {
+        const val MIN_QUERY_LENGTH = 2
     }
 }

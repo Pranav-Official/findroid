@@ -254,11 +254,13 @@ private fun MainNavigation(
     }
 
     val navigationItems =
-        when (isOfflineMode) {
-            false -> listOf(homeTab, mediaTab, discoverTab, downloadsTab)
-            true -> listOf(homeTab, downloadsTab)
+        remember(isOfflineMode) {
+            when (isOfflineMode) {
+                false -> listOf(homeTab, mediaTab, discoverTab, downloadsTab)
+                true -> listOf(homeTab, downloadsTab)
+            }
         }
-    val tabRoutes = navigationItems.map { it.route }
+    val tabRoutes = remember(navigationItems) { navigationItems.map { it.route } }
 
     val topLevelRoute = navigationState.topLevelRoute
     val atTabRoot = navigationState.currentBackStack().last() == topLevelRoute
@@ -280,55 +282,68 @@ private fun MainNavigation(
         onDispose { if (wasLight != null) controller.isAppearanceLightNavigationBars = wasLight }
     }
 
-    val entryProvider = entryProvider {
-        mainEntries(
-            navigator = navigator,
-            onConnectClick = {
-                connectViewModel.refresh()
-                showConnectSheet = true
-            },
-            hasConnectDevices = connectSessions.isNotEmpty(),
-            permissionViewModel = permissionViewModel,
-            permissionApplicable = permissionApplicable,
-        )
-    }
+    val hasConnectDevices = connectSessions.isNotEmpty()
+    val entryProvider =
+        remember(navigator, hasConnectDevices, permissionViewModel, permissionApplicable) {
+            entryProvider {
+                mainEntries(
+                    navigator = navigator,
+                    onConnectClick = {
+                        connectViewModel.refresh()
+                        showConnectSheet = true
+                    },
+                    hasConnectDevices = hasConnectDevices,
+                    permissionViewModel = permissionViewModel,
+                    permissionApplicable = permissionApplicable,
+                )
+            }
+        }
 
     val activeRemoteSession =
         if (!isOfflineMode) connectSessions.firstOrNull { it.nowPlaying != null } else null
 
-    val miniBar: @Composable () -> Unit = {
-        activeRemoteSession?.let { session ->
-            ConnectMiniBar(
-                session = session,
-                onOpen = {
-                    connectViewModel.refresh()
-                    showConnectSheet = true
-                },
-                onTogglePlayPause = { connectViewModel.playstate(session.id, "PlayPause") },
-            )
-        }
-    }
-
-    val display: @Composable () -> Unit = {
-        NavDisplay(
-            entries = navigationState.toDecoratedEntries(entryDecorators, entryProvider),
-            onBack = { navigator.goBack() },
-            transitionSpec = { GLOBAL_TRANSITION_SPEC },
-            popTransitionSpec = { GLOBAL_TRANSITION_SPEC },
-            predictivePopTransitionSpec = { _ -> GLOBAL_TRANSITION_SPEC },
-        )
-    }
-    val navigation: @Composable () -> Unit = {
-        if (showBottomBar) {
-            StudioNavigation(navigationItems, topLevelRoute, rail) { item ->
-                if (item.route == MediaRoute && topLevelRoute == MediaRoute) {
-                    navigator.navigateOrReuse(SearchRoute)
-                } else {
-                    navigator.navigate(item.route)
+    val miniBar: @Composable () -> Unit =
+        remember(activeRemoteSession) {
+            {
+                activeRemoteSession?.let { session ->
+                    ConnectMiniBar(
+                        session = session,
+                        onOpen = {
+                            connectViewModel.refresh()
+                            showConnectSheet = true
+                        },
+                        onTogglePlayPause = { connectViewModel.playstate(session.id, "PlayPause") },
+                    )
                 }
             }
         }
-    }
+
+    val display: @Composable () -> Unit =
+        remember(navigationState, entryDecorators, entryProvider) {
+            {
+                NavDisplay(
+                    entries = navigationState.toDecoratedEntries(entryDecorators, entryProvider),
+                    onBack = { navigator.goBack() },
+                    transitionSpec = { GLOBAL_TRANSITION_SPEC },
+                    popTransitionSpec = { GLOBAL_TRANSITION_SPEC },
+                    predictivePopTransitionSpec = { _ -> GLOBAL_TRANSITION_SPEC },
+                )
+            }
+        }
+    val navigation: @Composable () -> Unit =
+        remember(showBottomBar, navigationItems, topLevelRoute, rail, navigator) {
+            {
+                if (showBottomBar) {
+                    StudioNavigation(navigationItems, topLevelRoute, rail) { item ->
+                        if (item.route == MediaRoute && topLevelRoute == MediaRoute) {
+                            navigator.navigateOrReuse(SearchRoute)
+                        } else {
+                            navigator.navigate(item.route)
+                        }
+                    }
+                }
+            }
+        }
     if (rail) {
         Row(Modifier.fillMaxSize()) {
             navigation()
@@ -380,25 +395,26 @@ private fun SetupNavigation(
     permissionViewModel: PermissionViewModel,
     permissionApplicable: Boolean,
 ) {
-    val navigate: (NavKey) -> Unit = backStack::add
-    val goBack: () -> Unit = { backStack.removeLastOrNull() }
-    val navigateOrReuse: (NavKey) -> Unit = backStack::navigateOrReuse
+    val showBack = backStack.size > 1
 
-    val entryProvider = entryProvider {
-        setupEntries(
-            navigate = navigate,
-            goBack = goBack,
-            navigateOrReuse = navigateOrReuse,
-            showBack = backStack.size > 1,
-            onSetupComplete = {},
-            permissionViewModel = permissionViewModel,
-            permissionApplicable = permissionApplicable,
-        )
-    }
+    val entryProvider =
+        remember(backStack, showBack, permissionViewModel, permissionApplicable) {
+            entryProvider {
+                setupEntries(
+                    navigate = backStack::add,
+                    goBack = { backStack.removeLastOrNull() },
+                    navigateOrReuse = backStack::navigateOrReuse,
+                    showBack = showBack,
+                    onSetupComplete = {},
+                    permissionViewModel = permissionViewModel,
+                    permissionApplicable = permissionApplicable,
+                )
+            }
+        }
 
     NavDisplay(
         backStack = backStack,
-        onBack = goBack,
+        onBack = { backStack.removeLastOrNull() },
         entryDecorators = entryDecorators,
         entryProvider = entryProvider,
         transitionSpec = { GLOBAL_TRANSITION_SPEC },
